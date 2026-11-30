@@ -1,0 +1,34 @@
+# Miner build artifacts
+miner-cli
+
+# Miner index (code graph data and index files, lock file).
+# .miner.blacklist is intentionally NOT ignored -- it's meant to be an
+# editable, committed policy file shared across a checkout, not a build
+# artifact (see db.WriteDefaultBlacklist).
+.miner.gob.index
+.miner.mmap.data
+.miner.mmap.data.tmp
+.miner.lock
+.miner.delta
+.knowledge/
+
+# Go workspaces
+go.work
+go.work.sum
+
+# Test binaries
+*.test
+coverage.out
+
+# IDEs
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+
+
+# macOS AppleDouble files
+._*

@@ -1,0 +1,32 @@
+// The syntax for JavaScript files
+Extensions = ".js" ".jsx"
+
+// JS single-quoted strings are full strings of any length, not Go
+// single-char rune literals -- see parser.scanCustomString.
+Strings = Single
+
+Function = "function" Name:Ident "Signature" "BLOCK_START"
+Function = "const" Name:Ident "=" "(" "Signature" "BLOCK_START"
+Function = "let" Name:Ident "=" "(" "Signature" "BLOCK_START"
+Function = "var" Name:Ident "=" "(" "Signature" "BLOCK_START"
+Function = "const" Name:Ident "=" "async" "(" "Signature" "BLOCK_START"
+Function = "let" Name:Ident "=" "async" "(" "Signature" "BLOCK_START"
+Function = "async" "function" Name:Ident "Signature" "BLOCK_START"
+// The "async" alternative must come first: Signature's own fuzzy scan
+// greedily consumes everything up to the next BLOCK_START regardless of
+// what it is, so the bare "Name:Ident Signature BLOCK_START" alternative
+// would otherwise match "async myMethod() {" too, taking "async" itself
+// as the method's Name and swallowing "myMethod()" into Signature.
+Method   = "async" Name:Ident "Signature" "BLOCK_START"
+Method   = Name:Ident "Signature" "BLOCK_START"
+Struct   = "class" Name:Ident "BLOCK_START"
+
+Recover = skip_until "function" "class" "const" "let" "var" "async"
+
+CommentLine = "//"
+CommentBlock = "/*" "*/"
+
+InnerVar = "const" Name:Ident
+InnerVar = "let" Name:Ident
+InnerVar = "var" Name:Ident
+InnerCall = Target:Ident "("

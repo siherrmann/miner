@@ -1,0 +1,35 @@
+// The syntax for Metal Shader files (.metal)
+Extensions = ".metal"
+
+KernelFunction = "kernel" "void" Name:Ident "Signature" "BLOCK_START"
+VertexFunction = "vertex" "VertexOut" Name:Ident "Signature" "BLOCK_START"
+FragmentFunction = "fragment" "float4" Name:Ident "Signature" "BLOCK_START"
+InlineFunction = "inline" "void" Name:Ident "Signature" "BLOCK_START"
+
+// Simple error recovery sync points for Metal
+Recover = "kernel" "vertex" "fragment" "inline"
+
+// Comments
+CommentLine = "//"
+CommentBlock = "/*" "*/"
+
+// Inner block rules
+InnerVar = Name:Ident "="
+InnerCall = Target:Ident "("
+
+// Reserved words: never a real call target even directly before "(" --
+// `float4(x, y, z, w)` is a vector constructor, `if (x)` is a
+// parenthesized condition, `sizeof(x)` and the math intrinsics below are
+// real calls but to the Metal Standard Library, which this project has no
+// source for -- letting any of these through produces an edge that can
+// only ever resolve as an always-Approximate miss. See go.grammar's own
+// ReservedWords for the full reasoning; a shader-heavy project (GPU
+// kernels lean hard on vector constructors and intrinsics) makes this
+// matter more here, not less.
+ReservedWords = if else for while do switch case default break continue return goto sizeof
+ReservedWords = kernel vertex fragment inline constant device threadgroup thread constexpr
+ReservedWords = bool int uint short ushort long ulong half float double char uchar void
+ReservedWords = bool2 bool3 bool4 int2 int3 int4 uint2 uint3 uint4 half2 half3 half4 float2 float3 float4
+ReservedWords = float2x2 float3x3 float4x4 half2x2 half3x3 half4x4
+ReservedWords = min max clamp mix dot cross normalize length distance pow sqrt rsqrt abs floor ceil round fract
+ReservedWords = sin cos tan exp exp2 log log2 select step smoothstep saturate fma

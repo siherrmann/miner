@@ -1,0 +1,20 @@
+Extensions = ".py"
+Config = IndentationBased
+
+CommentLine = "#"
+
+// Python strings use single or double quotes interchangeably, of any
+// length (not Go's single-quote-is-exactly-one-character convention),
+// and a tripled quote opens a multi-line block string -- the usual home
+// for a function's docstring. See parser.scanCustomString.
+Strings = Single Double
+TripleQuote = Single Double
+
+// A Python docstring is the first statement in a function body, not a
+// comment above its header like every other language with a grammar so
+// far -- see parser.ruleDeclaresBodyDoc.
+Function = "def" Name:Ident Signature "BLOCK_START" Doc:body
+Recover = "def" "class"
+
+InnerVar = Name:Ident "="
+InnerCall = Target:Ident "("

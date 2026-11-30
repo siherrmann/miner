@@ -1,0 +1,44 @@
+// The syntax for Go files
+// We map semantic captures using CaptureName:Target (e.g. Name:Ident)
+Extensions = ".go"
+
+Function = "func" Name:Ident "Signature" "BLOCK_START"
+Method   = "func" "(" ReceiverName:Ident "*" ReceiverType:Ident ")" Name:Ident "Signature" "BLOCK_START"
+Method   = "func" "(" ReceiverName:Ident ReceiverType:Ident ")" Name:Ident "Signature" "BLOCK_START"
+Struct   = "type" Name:Ident "struct" "BLOCK_START"
+Interface = "type" Name:Ident "interface" "BLOCK_START"
+InterfaceMethod = Name:Ident "("
+
+// Error recovery sync points
+Recover = skip_until "func" "type"
+
+// Comments
+CommentLine = "//"
+CommentBlock = "/*" "*/"
+
+// Inner block rules
+InnerVar = "var" Name:Ident
+InnerVar = Name:Ident ":" "="
+InnerVar = Name:Ident "="
+// Qualified first (pkg.Call(): the common cross-package call shape) so a
+// qualifier is captured whenever there is one; a bare call still matches
+// the second alternative when there's no ".".
+InnerCall = Qualifier:Ident "." Target:Ident "("
+InnerCall = Target:Ident "("
+InnerField = Name:Ident Type:Ident
+
+// Imports: `import "path"`, `import alias "path"`, or a parenthesized
+// `import ( ... )` block of either -- see parser.Engine.parseGoStyleImports.
+ImportStyle = go
+ImportEntry = Alias:Ident Path:String
+ImportEntry = Path:String
+
+// Reserved words: never a real call target even directly before "(" --
+// `int32(x)` is a type conversion, `if (x)` is a parenthesized condition,
+// `func(x) {` is a closure literal. See parseBlockEdges's InnerCall
+// handling in engine.go for why this matters (it doesn't just avoid
+// noise -- an edge to one of these can never resolve to a real node, so
+// letting it through only ever produces an always-Approximate miss).
+ReservedWords = break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var
+ReservedWords = bool byte complex64 complex128 error float32 float64 int int8 int16 int32 int64 rune string uint uint8 uint16 uint32 uint64 uintptr any
+ReservedWords = append cap clear close complex copy delete imag len make max min new panic print println real recover

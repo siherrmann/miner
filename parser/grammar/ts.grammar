@@ -1,0 +1,39 @@
+// The syntax for TypeScript files
+Extensions = ".ts" ".tsx"
+
+// TS single-quoted strings are full strings of any length, not Go
+// single-char rune literals -- see parser.scanCustomString.
+Strings = Single
+
+Function = "function" Name:Ident "Signature" "BLOCK_START"
+Function = "const" Name:Ident "=" "(" "Signature" "BLOCK_START"
+Function = "let" Name:Ident "=" "(" "Signature" "BLOCK_START"
+Function = "const" Name:Ident "=" "async" "(" "Signature" "BLOCK_START"
+Function = "let" Name:Ident "=" "async" "(" "Signature" "BLOCK_START"
+Function = "async" "function" Name:Ident "Signature" "BLOCK_START"
+// The "async" alternative must come first: Signature's own fuzzy scan
+// greedily consumes everything up to the next BLOCK_START regardless of
+// what it is, so the bare "Name:Ident Signature BLOCK_START" alternative
+// would otherwise match "async myMethod() {" too, taking "async" itself
+// as the method's Name and swallowing "myMethod()" into Signature.
+Method   = "async" Name:Ident "Signature" "BLOCK_START"
+Method   = Name:Ident "Signature" "BLOCK_START"
+Struct   = "class" Name:Ident "BLOCK_START"
+Struct   = "type" Name:Ident "=" "BLOCK_START"
+
+// A TS interface is its own rule, not another Struct alternative: it
+// declares method signatures with no body (see InterfaceMethod) rather
+// than fields with executable methods, and `query implements` needs to
+// tell the two apart (db.Nodes' Type is "interface" vs "type").
+Interface = "interface" Name:Ident "BLOCK_START"
+InterfaceMethod = Name:Ident "("
+
+Recover = skip_until "function" "class" "interface" "type" "const" "let" "async"
+
+CommentLine = "//"
+CommentBlock = "/*" "*/"
+
+InnerVar = "const" Name:Ident
+InnerVar = "let" Name:Ident
+InnerCall = Target:Ident "("
+InnerField = Name:Ident ":" Type:Ident

@@ -1,0 +1,18 @@
+Extensions = ".rs"
+
+// Error recovery sync points
+Recover = "fn" "struct" "impl"
+
+// Comments
+CommentLine = "//"
+CommentBlock = "/*" "*/"
+
+// Top level rules
+Function = "fn" Name:Ident Signature "BLOCK_START"
+Struct = "struct" Name:Ident "BLOCK_START"
+
+// Inner block rules
+InnerVar = "let" "mut" Name:Ident
+InnerVar = "let" Name:Ident
+InnerCall = Target:Ident "("
+InnerField = Name:Ident ":" Type:Ident

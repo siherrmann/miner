@@ -1,0 +1,42 @@
+Extensions = ".java"
+
+// Error recovery sync points
+Recover = "class" "interface" "public" "private"
+
+// Comments
+CommentLine = "//"
+CommentBlock = "/*" "*/"
+
+// Top level rules. Struct/Interface are tried before Function in
+// ParseChunk's dispatch (see engine.go) specifically so "public class
+// Foo {" is never mistaken for a zero-arg Function named Foo with Type
+// "class" -- Function's own "public"/"private" alternatives below start
+// with the exact same two tokens, and would otherwise win the race just
+// by being tried first.
+Struct = "class" Name:Ident "BLOCK_START"
+Struct = "public" "class" Name:Ident "BLOCK_START"
+Struct = "private" "class" Name:Ident "BLOCK_START"
+Function = "public" Type:Ident Name:Ident Signature "BLOCK_START"
+Function = "private" Type:Ident Name:Ident Signature "BLOCK_START"
+
+// A Java method is almost always declared inside a class body, not at
+// the top level the way the Function rules above assume -- Method is
+// the same shape under a different rule name so parseBlockEdges (see
+// engine.go) picks it up for a class's own nested methods, the way it
+// already does via a dedicated top-level rule for Go (whose methods
+// really are top-level) and the Method rule for JS/TS classes.
+Method = "public" Type:Ident Name:Ident Signature "BLOCK_START"
+Method = "private" Type:Ident Name:Ident Signature "BLOCK_START"
+
+// A Java interface declares method signatures with no body (return
+// type first, then name, then "(" -- unlike TS/Go, which put the name
+// first); see InterfaceMethod and parser.parseBlockEdges.
+Interface = "interface" Name:Ident "BLOCK_START"
+Interface = "public" "interface" Name:Ident "BLOCK_START"
+InterfaceMethod = Type:Ident Name:Ident "("
+
+// Inner block rules
+InnerVar = Type:Ident Name:Ident "="
+InnerCall = Target:Ident "("
+InnerField = "public" Type:Ident Name:Ident
+InnerField = "private" Type:Ident Name:Ident

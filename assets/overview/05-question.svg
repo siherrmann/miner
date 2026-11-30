@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="520" viewBox="0 0 680 520" font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif">
+<rect x="0.5" y="0.5" width="679" height="519" rx="12" fill="#FFFFFF" stroke="#D3D1C7"/>
+<text x="24" y="34" font-size="16" fill="#2C2C2A" font-weight="500">5. The question</text>
+<text x="24" y="56" font-size="12" fill="#5F5E5A">The question is read the same way, and every question row gets its hubness:</text>
+<text x="24" y="73" font-size="12" fill="#5F5E5A">"What" and "?" sit in the dense filler region.</text>
+<line x1="80" y1="255" x2="410" y2="255" stroke="#E5E3DB" stroke-width="1"/>
+<line x1="245" y1="95" x2="245" y2="430" stroke="#E5E3DB" stroke-width="1"/>
+<circle cx="245" cy="255" r="125" fill="none" stroke="#B4B2A9" stroke-width="1" stroke-dasharray="3 4"/>
+<circle cx="368.8" cy="237.6" r="11.6" fill="none" stroke="#1D9E75" stroke-width="0.8" opacity="0.6"/>
+<circle cx="348.6" cy="185.1" r="16.6" fill="none" stroke="#1D9E75" stroke-width="0.8" opacity="0.6"/>
+<circle cx="303.7" cy="144.6" r="15.8" fill="none" stroke="#1D9E75" stroke-width="0.8" opacity="0.6"/>
+<circle cx="216.9" cy="376.8" r="18.7" fill="none" stroke="#1D9E75" stroke-width="0.8" opacity="0.6"/>
+<circle cx="330.2" cy="163.6" r="16.2" fill="none" stroke="#7F77DD" stroke-width="0.8" opacity="0.6"/>
+<circle cx="231.9" cy="130.7" r="11" fill="none" stroke="#7F77DD" stroke-width="0.8" opacity="0.6"/>
+<circle cx="229.8" cy="379.1" r="18.7" fill="none" stroke="#7F77DD" stroke-width="0.8" opacity="0.6"/>
+<circle cx="202.2" cy="372.5" r="18.2" fill="none" stroke="#D85A30" stroke-width="0.8" opacity="0.6"/>
+<circle cx="240.6" cy="379.9" r="18.3" fill="none" stroke="#D85A30" stroke-width="0.8" opacity="0.6"/>
+<circle cx="149.2" cy="174.7" r="6.2" fill="none" stroke="#D85A30" stroke-width="0.8" opacity="0.6"/>
+<circle cx="127.5" cy="297.8" r="5" fill="#1D9E75" opacity="0.25"/>
+<line x1="120.5" y1="290.8" x2="134.5" y2="304.8" stroke="#5F5E5A" stroke-width="1.2"/>
+<circle cx="368.8" cy="237.6" r="5" fill="#1D9E75" opacity="1"/>
+<circle cx="348.6" cy="185.1" r="5" fill="#1D9E75" opacity="1"/>
+<circle cx="303.7" cy="144.6" r="5" fill="#1D9E75" opacity="1"/>
+<circle cx="216.9" cy="376.8" r="5" fill="#1D9E75" opacity="1"/>
+<circle cx="127.5" cy="297.8" r="5" fill="#7F77DD" opacity="0.25"/>
+<line x1="120.5" y1="290.8" x2="134.5" y2="304.8" stroke="#5F5E5A" stroke-width="1.2"/>
+<circle cx="330.2" cy="163.6" r="5" fill="#7F77DD" opacity="1"/>
+<circle cx="231.9" cy="130.7" r="5" fill="#7F77DD" opacity="1"/>
+<circle cx="229.8" cy="379.1" r="5" fill="#7F77DD" opacity="1"/>
+<circle cx="127.5" cy="297.8" r="5" fill="#D85A30" opacity="0.25"/>
+<line x1="120.5" y1="290.8" x2="134.5" y2="304.8" stroke="#5F5E5A" stroke-width="1.2"/>
+<circle cx="202.2" cy="372.5" r="5" fill="#D85A30" opacity="1"/>
+<circle cx="240.6" cy="379.9" r="5" fill="#D85A30" opacity="1"/>
+<circle cx="149.2" cy="174.7" r="5" fill="#D85A30" opacity="1"/>
+<text x="382.6" y="239.7" font-size="12" fill="#5F5E5A" text-anchor="start" opacity="1">roster</text>
+<text x="360.2" y="181.3" font-size="12" fill="#5F5E5A" text-anchor="start" opacity="1">factory</text>
+<text x="310.3" y="136.3" font-size="12" fill="#5F5E5A" text-anchor="start" opacity="1">agents</text>
+<text x="213.7" y="394.4" font-size="12" fill="#5F5E5A" text-anchor="middle" opacity="1">the</text>
+<text x="339.8" y="157.3" font-size="12" fill="#5F5E5A" text-anchor="start" opacity="1">factory</text>
+<text x="230.5" y="120.8" font-size="12" fill="#5F5E5A" text-anchor="middle" opacity="1">scene</text>
+<text x="228.1" y="397" font-size="12" fill="#5F5E5A" text-anchor="middle" opacity="1">{</text>
+<text x="197.5" y="389.6" font-size="12" fill="#5F5E5A" text-anchor="end" opacity="1">require</text>
+<text x="138.5" y="169.7" font-size="12" fill="#5F5E5A" text-anchor="end" opacity="1">go</text>
+<text x="115.5" y="315.8" font-size="12" fill="#5F5E5A" text-anchor="end">"//" x3 (shared)</text>
+<circle cx="190.6" cy="404.4" r="18.7" fill="none" stroke="#BA7517" stroke-width="0.8" opacity="0.6"/>
+<rect x="185.6" y="399.4" width="10" height="10" rx="2" fill="#BA7517"/>
+<text x="181.6" y="422.4" font-size="12" fill="#854F0B" text-anchor="end">What</text>
+<circle cx="314.7" cy="112.1" r="17.2" fill="none" stroke="#BA7517" stroke-width="0.8" opacity="0.6"/>
+<rect x="309.7" y="107.1" width="10" height="10" rx="2" fill="#BA7517"/>
+<text x="323.7" y="104.1" font-size="12" fill="#854F0B" text-anchor="start">agents</text>
+<circle cx="368.6" cy="154.9" r="18.1" fill="none" stroke="#BA7517" stroke-width="0.8" opacity="0.6"/>
+<rect x="363.6" y="149.9" width="10" height="10" rx="2" fill="#BA7517"/>
+<text x="377.6" y="146.9" font-size="12" fill="#854F0B" text-anchor="start">factory</text>
+<circle cx="233.9" cy="413.6" r="18.9" fill="none" stroke="#BA7517" stroke-width="0.8" opacity="0.6"/>
+<rect x="228.9" y="408.6" width="10" height="10" rx="2" fill="#BA7517"/>
+<text x="224.9" y="431.6" font-size="12" fill="#854F0B" text-anchor="start">?</text>
+<text x="470" y="120" font-size="13" fill="#2C2C2A" font-weight="500">Hubness (mean of the nearest)</text>
+<rect x="470" y="140" width="97.6" height="14" rx="3" fill="#BA7517" opacity="0.8"/>
+<text x="573.6" y="151" font-size="12" fill="#5F5E5A">? 1.00</text>
+<rect x="470" y="164" width="97" height="14" rx="3" fill="#BA7517" opacity="0.8"/>
+<text x="573" y="175" font-size="12" fill="#5F5E5A">What 0.99</text>
+<rect x="470" y="188" width="95.2" height="14" rx="3" fill="#BA7517" opacity="0.8"/>
+<text x="571.2" y="199" font-size="12" fill="#5F5E5A">factory 0.97</text>
+<rect x="470" y="212" width="92.7" height="14" rx="3" fill="#BA7517" opacity="0.8"/>
+<text x="568.7" y="223" font-size="12" fill="#5F5E5A">agents 0.94</text>
+<circle cx="28.5" cy="493.5" r="4.5" fill="#1D9E75"/>
+<text x="38" y="498" font-size="12" fill="#5F5E5A">roster.go</text>
+<circle cx="119.9" cy="493.5" r="4.5" fill="#7F77DD"/>
+<text x="129.4" y="498" font-size="12" fill="#5F5E5A">factory.js</text>
+<circle cx="217.9" cy="493.5" r="4.5" fill="#D85A30"/>
+<text x="227.4" y="498" font-size="12" fill="#5F5E5A">go.mod</text>
+<rect x="285" y="489" width="9" height="9" rx="2" fill="#BA7517"/>
+<text x="299" y="498" font-size="12" fill="#5F5E5A">question</text>
+<rect x="369.8" y="489" width="9" height="9" rx="2" fill="#888780"/>
+<text x="383.8" y="498" font-size="12" fill="#5F5E5A">background question</text>
+</svg>

@@ -1,0 +1,28 @@
+Extensions = ".c" ".h" ".cpp" ".hpp"
+
+// Error recovery sync points
+Recover = "void" "int" "struct" "class"
+
+// Comments
+CommentLine = "//"
+CommentBlock = "/*" "*/"
+
+// Top level rules
+Function = "void" Name:Ident Signature "BLOCK_START"
+Function = "int" Name:Ident Signature "BLOCK_START"
+Struct = "struct" Name:Ident "BLOCK_START"
+
+// Inner block rules
+InnerVar = "int" Name:Ident "="
+InnerVar = "float" Name:Ident "="
+InnerCall = Target:Ident "("
+InnerField = Type:Ident Name:Ident
+
+// Reserved words: never a real call target even directly before "(" --
+// `(int)(x)`-style casts aside, `sizeof(x)` is the single most common
+// case in real C, and `if (x)`/`for (...)` parenthesize by convention
+// here (unlike Go). See go.grammar's own ReservedWords for the full
+// reasoning.
+ReservedWords = if else for while do switch case default break continue return goto sizeof
+ReservedWords = void int char short long float double signed unsigned bool
+ReservedWords = struct union enum typedef static extern const volatile register auto inline

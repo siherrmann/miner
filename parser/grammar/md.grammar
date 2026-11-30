@@ -1,0 +1,12 @@
+// Markdown: headings become sections of dynamic depth.
+//
+// This is an outline grammar (line oriented, see outline.go), not a token
+// grammar: it is never used to parse code. Every heading level is a level of
+// the tree; a document that jumps from '#' to '###' simply has a section whose
+// parent is the nearest shallower heading. Everything else is free text; there
+// are no rules about what a word may or may not be.
+Outline = true
+Extensions = ".md" ".txt"
+
+FrontMatter = `^---\s*$`
+Heading = `^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$` level=len(1) title=2
