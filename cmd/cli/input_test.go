@@ -70,6 +70,17 @@ func TestCLI_Input(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "{}\n", string(got))
 	})
+	t.Run("a relative file is relative to the working folder", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "in.jsonl"), []byte("{}\n"), 0o600))
+		t.Chdir(dir)
+		r, err := c.Input("in.jsonl", false)
+		require.NoError(t, err)
+		t.Cleanup(func() { assert.NoError(t, r.Close()) })
+		got, err := io.ReadAll(r)
+		require.NoError(t, err)
+		assert.Equal(t, "{}\n", string(got))
+	})
 	t.Run("--stdin reads the standard input of the run", func(t *testing.T) {
 		r, err := c.Input("", true)
 		require.NoError(t, err)

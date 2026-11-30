@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/siherrmann/miner/model"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -38,6 +40,15 @@ func TestLittleEndian(t *testing.T) {
 		x := uint16(1)
 		b := binary.NativeEndian.AppendUint16(nil, x)
 		assert.Equal(t, b[0] == 1, littleEndian())
+	})
+}
+
+func TestCheckNodes(t *testing.T) {
+	t.Run("a count up to maxSegNodes passes", func(t *testing.T) {
+		assert.NoError(t, checkNodes(maxSegNodes))
+	})
+	t.Run("a count beyond maxSegNodes is refused", func(t *testing.T) {
+		assert.ErrorIs(t, checkNodes(maxSegNodes+1), model.ErrInvalid)
 	})
 }
 
@@ -247,11 +258,11 @@ func TestMonotone(t *testing.T) {
 func TestSegment_close(t *testing.T) {
 	t.Run("releases the bytes", func(t *testing.T) {
 		s := testSegment(t)
-		require.NoError(t, s.close())
+		s.close()
 		assert.Zero(t, s.bytes())
 	})
 	t.Run("a nil segment closes", func(t *testing.T) {
-		assert.NoError(t, (*Segment)(nil).close())
+		assert.NotPanics(t, (*Segment)(nil).close)
 	})
 }
 

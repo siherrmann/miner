@@ -1,11 +1,14 @@
 package graph
 
 import (
+	"math"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/siherrmann/miner/core/blob"
 	"github.com/siherrmann/miner/core/catalog"
+	"github.com/siherrmann/miner/model"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -80,10 +83,39 @@ func TestApplyEnt(t *testing.T) {
 func TestIntern_of(t *testing.T) {
 	t.Run("numbers keys in order of first sight and keeps them", func(t *testing.T) {
 		in := &intern{id: map[string]uint32{}}
-		assert.Equal(t, uint32(0), in.of("b"))
-		assert.Equal(t, uint32(1), in.of("a"))
-		assert.Equal(t, uint32(0), in.of("b"))
+		for _, c := range []struct {
+			key  string
+			want uint32
+		}{{"b", 0}, {"a", 1}, {"b", 0}} {
+			i, err := in.of(c.key)
+			require.NoError(t, err)
+			assert.Equal(t, c.want, i)
+		}
 		assert.Equal(t, []string{"b", "a"}, in.names)
+	})
+}
+
+func TestToU32(t *testing.T) {
+	for _, v := range []int64{0, 7, math.MaxUint32} {
+		t.Run("converts "+strconv.FormatInt(v, 10), func(t *testing.T) {
+			got, err := toU32(v, "count")
+			require.NoError(t, err)
+			assert.Equal(t, uint64(v), uint64(got))
+		})
+	}
+	for _, v := range []int64{-1, math.MaxUint32 + 1, math.MaxInt64} {
+		t.Run("refuses "+strconv.FormatInt(v, 10)+" instead of wrapping", func(t *testing.T) {
+			_, err := toU32(v, "count")
+			assert.ErrorIs(t, err, model.ErrInvalid)
+		})
+	}
+}
+
+func TestUnpair(t *testing.T) {
+	t.Run("returns the ends pairKey packed, the smaller first", func(t *testing.T) {
+		a, b := unpair(pairKey(math.MaxUint32, 3))
+		assert.Equal(t, uint32(3), a)
+		assert.Equal(t, uint32(math.MaxUint32), b)
 	})
 }
 

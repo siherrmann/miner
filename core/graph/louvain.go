@@ -138,7 +138,7 @@ func densify(l []int32) []int32 {
 	for i, c := range l {
 		d, ok := m[c]
 		if !ok {
-			d = int32(len(m))
+			d = int32(len(m)) // #nosec G115 -- len(m) <= len(l), one label per node of a segment, at most maxSegNodes (checkNodes)
 			m[c] = d
 		}
 		out[i] = d

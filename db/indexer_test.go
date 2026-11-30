@@ -3,8 +3,10 @@ package db
 import (
 	"bytes"
 	"encoding/gob"
+	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/siherrmann/miner/model"
 	"github.com/siherrmann/miner/store"
 	"github.com/siherrmann/miner/store/cache"
 )
@@ -162,17 +165,6 @@ func TestIndexerOf(t *testing.T) {
 	})
 }
 
-func TestIndexer_dataPath(t *testing.T) {
-	dir := t.TempDir()
-	t.Run("the data file lives in the cache", func(t *testing.T) {
-		ix := ixOf[genMeta, string](t, newStore(t), dir)
-		ix.dataName = "idx.mmap.data.abc"
-		p, err := ix.dataPath()
-		require.NoError(t, err)
-		assert.Equal(t, filepath.Join(dir, "idx.mmap.data.abc"), p)
-	})
-}
-
 func TestIndexer_metaKey(t *testing.T) {
 	t.Run("the sidecar is a file of the store folder", func(t *testing.T) {
 		assert.Equal(t, "data/idx.gob.index", ixOf[genMeta, string](t, newStore(t), t.TempDir()).metaKey())
@@ -245,6 +237,22 @@ func TestIndexer_Append(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, testRecord{Name: "n", Value: 7}, got)
 	})
+}
+
+func TestRecordLen(t *testing.T) {
+	for _, n := range []int{0, 9, math.MaxUint32} {
+		t.Run("converts "+strconv.Itoa(n), func(t *testing.T) {
+			got, err := recordLen(n)
+			require.NoError(t, err)
+			assert.Equal(t, uint64(n), uint64(got))
+		})
+	}
+	for _, n := range []int{-1, math.MaxUint32 + 1} {
+		t.Run("refuses "+strconv.Itoa(n)+" instead of wrapping", func(t *testing.T) {
+			_, err := recordLen(n)
+			assert.ErrorIs(t, err, model.ErrInvalid)
+		})
+	}
 }
 
 func TestIndexer_SaveMeta(t *testing.T) {
@@ -458,7 +466,7 @@ func FuzzIndexer_Load(f *testing.F) {
 	require.NoError(f, ix.Load(f.Context()))
 	meta, err := st.Read(f.Context(), ix.metaKey())
 	require.NoError(f, err)
-	local, err := ix.dataPath()
+	local, err := ix.c.Path(ix.dataName)
 	require.NoError(f, err)
 	data, err := os.ReadFile(local)
 	require.NoError(f, err)

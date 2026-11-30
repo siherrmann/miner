@@ -94,6 +94,32 @@ func TestOpen(t *testing.T) {
 		_, err := Open(root, "w")
 		assert.ErrorContains(t, err, metaFile)
 	})
+	t.Run("a data file that links out of the store is refused", func(t *testing.T) {
+		root, outside := t.TempDir(), filepath.Join(t.TempDir(), "rows.dat")
+		require.NoError(t, os.WriteFile(outside, nil, 0o600))
+		require.NoError(t, os.MkdirAll(Dir(root, "w"), 0o700))
+		require.NoError(t, os.Symlink(outside, filepath.Join(Dir(root, "w"), dataFile)))
+		_, err := Open(root, "w")
+		assert.Error(t, err)
+	})
+}
+
+func TestStore_open(t *testing.T) {
+	t.Run("takes the row width of the meta file", func(t *testing.T) {
+		root := t.TempDir()
+		require.NoError(t, openFilled(t, root).Close())
+		s, err := Open(root, "model|14")
+		require.NoError(t, err)
+		defer s.Close()
+		assert.Equal(t, 3, s.m.D)
+	})
+	t.Run("a fresh store has no width and no rows", func(t *testing.T) {
+		s, err := Open(t.TempDir(), "fresh")
+		require.NoError(t, err)
+		defer s.Close()
+		assert.Equal(t, 0, s.m.D)
+		assert.Empty(t, s.idx)
+	})
 }
 
 func TestStore_scan(t *testing.T) {
@@ -162,6 +188,22 @@ func TestStore_Put(t *testing.T) {
 		require.NoError(t, s.Put("a", []int32{1, 2}, rowsOf(2, 3, 50)))
 		assert.Equal(t, end, s.end)
 	})
+}
+
+func TestRowCount(t *testing.T) {
+	for _, n := range []int{0, 3, math.MaxUint32} {
+		t.Run("converts "+strconv.Itoa(n), func(t *testing.T) {
+			got, err := rowCount(n)
+			require.NoError(t, err)
+			assert.Equal(t, uint64(n), uint64(got))
+		})
+	}
+	for _, n := range []int{-1, math.MaxUint32 + 1} {
+		t.Run("refuses "+strconv.Itoa(n)+" instead of wrapping", func(t *testing.T) {
+			_, err := rowCount(n)
+			assert.Error(t, err)
+		})
+	}
 }
 
 func TestStore_Close(t *testing.T) {

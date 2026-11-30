@@ -3,6 +3,8 @@ package recall
 import (
 	"context"
 	"math"
+
+	"github.com/siherrmann/miner/core/feed"
 )
 
 // The e-means clusters of the cloud (the preselection of the rows a question scores).
@@ -40,7 +42,7 @@ func (c *cloud) clusters(ctx context.Context) error {
 	b := min(batchRows, n)
 	start := make([]int32, k)
 	for j := range start {
-		start[j] = int32(j * n / k)
+		start[j] = int32(j * n / k) // #nosec G115 -- j < k, so j*n/k < n, and n <= maxRows fits an int32 (rowOffset, object.check)
 	}
 	cen := make([]float32, k*d)
 	for j, r := range c.floats(start) {
@@ -102,7 +104,7 @@ func (c *cloud) clusters(ctx context.Context) error {
 		x := cen[j*d : (j+1)*d]
 		inv := norm(x, zeros)
 		for col, v := range x {
-			c.cenH[j*d+col] = f2h((v - zeros[col]) * inv)
+			c.cenH[j*d+col] = feed.HalfFromFloat32((v - zeros[col]) * inv)
 		}
 	}
 	return nil
@@ -118,7 +120,7 @@ func assign(xb [][]float32, cen []float32, k int) []int32 {
 		x := cen[j*d : (j+1)*d]
 		var s float32
 		for col, v := range x {
-			cenF[j][col] = h2f(f2h(v))
+			cenF[j][col] = h2f(feed.HalfFromFloat32(v))
 			s += v * v
 		}
 		cnorm[j] = s
@@ -132,7 +134,7 @@ func assign(xb [][]float32, cen []float32, k int) []int32 {
 		bi := asg[lo:hi]
 		dots(xb[lo:hi], cenF, func(i, j int, s float32) {
 			if v := s - 0.5*cnorm[j]; v > best[i] {
-				best[i], bi[i] = v, int32(j)
+				best[i], bi[i] = v, int32(j) // #nosec G115 -- j is a cluster, below k <= clustersMax
 			}
 		})
 	})
@@ -245,7 +247,7 @@ func shuffle(order []int32, seed uint64) {
 	x := seed*6364136223846793005 + 1442695040888963407
 	for i := len(order) - 1; i > 0; i-- {
 		x = x*6364136223846793005 + 1442695040888963407
-		j := int((x >> 33) % uint64(i+1))
+		j := int((x >> 33) % uint64(i+1)) // #nosec G115 -- the remainder is at most i, an int
 		order[i], order[j] = order[j], order[i]
 	}
 }

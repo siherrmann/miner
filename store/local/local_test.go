@@ -126,7 +126,10 @@ func TestNew(t *testing.T) {
 	t.Run("creates the missing folder", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "a", "store")
 		newStore(t, dir)
-		assert.DirExists(t, dir)
+		info, err := os.Stat(dir)
+		require.NoError(t, err)
+		assert.True(t, info.IsDir())
+		assert.Zero(t, info.Mode().Perm()&^dirMode, "no permission beyond dirMode")
 	})
 	t.Run("opens an existing folder with its files", func(t *testing.T) {
 		dir := t.TempDir()
@@ -585,6 +588,19 @@ func BenchmarkStore_Open(b *testing.B) {
 }
 
 func TestStore_Write(t *testing.T) {
+	t.Run("replacing a file keeps its mode, an executable stays executable", func(t *testing.T) {
+		dir := t.TempDir()
+		f := filepath.Join(dir, "run.sh")
+		require.NoError(t, os.WriteFile(f, []byte("echo one\n"), fileMode))
+		require.NoError(t, os.Chmod(f, 0o755))
+		before := perm(t, f)
+		s := newStore(t, dir)
+		require.NoError(t, s.Write(t.Context(), "run.sh", []byte("echo two\n")))
+		assert.Equal(t, before, perm(t, f))
+		got, err := os.ReadFile(f)
+		require.NoError(t, err)
+		assert.Equal(t, "echo two\n", string(got))
+	})
 	t.Run("creates the parent folders", func(t *testing.T) {
 		s := fresh(t)
 		write(t, s, "a/b/c.md")
@@ -683,6 +699,19 @@ func FuzzStore_Write(f *testing.F) {
 }
 
 func TestStore_WriteFrom(t *testing.T) {
+	t.Run("replacing a file keeps its mode, an executable stays executable", func(t *testing.T) {
+		dir := t.TempDir()
+		f := filepath.Join(dir, "run.sh")
+		require.NoError(t, os.WriteFile(f, []byte("echo one\n"), fileMode))
+		require.NoError(t, os.Chmod(f, 0o755))
+		before := perm(t, f)
+		s := newStore(t, dir)
+		require.NoError(t, s.WriteFrom(t.Context(), "run.sh", strings.NewReader("echo two\n")))
+		assert.Equal(t, before, perm(t, f))
+		got, err := os.ReadFile(f)
+		require.NoError(t, err)
+		assert.Equal(t, "echo two\n", string(got))
+	})
 	t.Run("stores a big stream", func(t *testing.T) {
 		s := fresh(t)
 		data := big()
@@ -867,7 +896,7 @@ func TestStore_temp(t *testing.T) {
 	t.Run("holds the bytes in a hidden file next to the target", func(t *testing.T) {
 		dir := t.TempDir()
 		s := newStore(t, dir)
-		tmp, err := s.temp(t.Context(), "a/b/c.md", strings.NewReader("x"))
+		tmp, err := s.temp(t.Context(), "a/b/c.md", strings.NewReader("x"), fileMode, false)
 		require.NoError(t, err)
 		assert.Equal(t, filepath.Join("a", "b"), filepath.Dir(tmp))
 		assert.True(t, strings.HasPrefix(filepath.Base(tmp), tmpPrefix))
@@ -875,11 +904,30 @@ func TestStore_temp(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "x", string(got))
 	})
+	t.Run("a new file and its folders get the usual modes under the umask", func(t *testing.T) {
+		dir := t.TempDir()
+		tmp, err := newStore(t, dir).temp(t.Context(), "a/c.md", strings.NewReader("x"), fileMode, false)
+		require.NoError(t, err)
+		ref := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(ref, "f"), nil, fileMode))
+		require.NoError(t, os.Mkdir(filepath.Join(ref, "d"), dirMode))
+		assert.Equal(t, perm(t, filepath.Join(ref, "f")), perm(t, filepath.Join(dir, tmp)))
+		assert.Equal(t, perm(t, filepath.Join(ref, "d")), perm(t, filepath.Join(dir, "a")))
+	})
+	t.Run("a kept mode is set exactly, past the umask", func(t *testing.T) {
+		dir := t.TempDir()
+		tmp, err := newStore(t, dir).temp(t.Context(), "c.sh", strings.NewReader("x"), 0o700, true)
+		require.NoError(t, err)
+		ref := filepath.Join(t.TempDir(), "f")
+		require.NoError(t, os.WriteFile(ref, nil, fileMode))
+		require.NoError(t, os.Chmod(ref, 0o700))
+		assert.Equal(t, perm(t, ref), perm(t, filepath.Join(dir, tmp)))
+	})
 	t.Run("two temporary files have different names", func(t *testing.T) {
 		s := newStore(t, t.TempDir())
-		a, err := s.temp(t.Context(), "c.md", strings.NewReader("x"))
+		a, err := s.temp(t.Context(), "c.md", strings.NewReader("x"), fileMode, false)
 		require.NoError(t, err)
-		b, err := s.temp(t.Context(), "c.md", strings.NewReader("x"))
+		b, err := s.temp(t.Context(), "c.md", strings.NewReader("x"), fileMode, false)
 		require.NoError(t, err)
 		assert.NotEqual(t, a, b)
 	})
@@ -887,7 +935,7 @@ func TestStore_temp(t *testing.T) {
 		dir := t.TempDir()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		_, err := newStore(t, dir).temp(ctx, "a/c.md", strings.NewReader("x"))
+		_, err := newStore(t, dir).temp(ctx, "a/c.md", strings.NewReader("x"), fileMode, false)
 		assert.ErrorIs(t, err, context.Canceled)
 		assert.NoDirExists(t, filepath.Join(dir, "a"))
 	})
@@ -1053,5 +1101,40 @@ func TestStore_MkdirAll(t *testing.T) {
 		e := newEscape(t)
 		assert.Error(t, e.s.MkdirAll(t.Context(), "out/new/dir"))
 		assert.Equal(t, []string{"secret.txt", "store"}, e.outside(t))
+	})
+}
+
+// perm is the permission bits the system reports for the file or folder at p.
+func perm(t *testing.T, p string) os.FileMode {
+	t.Helper()
+	info, err := os.Stat(p)
+	require.NoError(t, err)
+	return info.Mode().Perm()
+}
+
+func TestStore_keepMode(t *testing.T) {
+	t.Run("a new file gets fileMode under the umask", func(t *testing.T) {
+		mode, keep, err := newStore(t, t.TempDir()).keepMode("new.md")
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(fileMode), mode)
+		assert.False(t, keep)
+	})
+	t.Run("an existing file keeps its permission bits", func(t *testing.T) {
+		dir := t.TempDir()
+		f := filepath.Join(dir, "build.sh")
+		require.NoError(t, os.WriteFile(f, nil, fileMode))
+		require.NoError(t, os.Chmod(f, 0o755))
+		mode, keep, err := newStore(t, dir).keepMode("build.sh")
+		require.NoError(t, err)
+		assert.Equal(t, perm(t, f), mode)
+		assert.True(t, keep)
+	})
+	t.Run("a folder in the place of the file is no mode to keep", func(t *testing.T) {
+		dir := t.TempDir()
+		require.NoError(t, os.Mkdir(filepath.Join(dir, "d"), dirMode))
+		mode, keep, err := newStore(t, dir).keepMode("d")
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(fileMode), mode)
+		assert.False(t, keep)
 	})
 }

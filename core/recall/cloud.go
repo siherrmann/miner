@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"math"
 	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
+	"github.com/siherrmann/miner/core/feed"
 	"github.com/siherrmann/miner/core/system"
 )
 
@@ -52,8 +52,8 @@ type steps struct {
 }
 
 // buildCloud indexes the rows of src, d wide, of the units offs (offs[0] = 0, the last is the number of rows), and scores the background rows bg
-// ([nb x d]) against them. The halves U are written to the file uPath and read from its mapping; the cloud's close releases it.
-func buildCloud(ctx context.Context, d int, offs []int32, src rowSource, bg []float32, uPath string) (*cloud, steps, error) {
+// ([nb x d]) against them. The halves U are written to the file createU creates and read from its mapping; the cloud's close releases it.
+func buildCloud(ctx context.Context, d int, offs []int32, src rowSource, bg []float32, createU func() (*os.File, error)) (*cloud, steps, error) {
 	var st steps
 	if d < 1 || len(offs) < 2 || offs[0] != 0 || len(bg) == 0 || len(bg)%d != 0 {
 		return nil, st, fmt.Errorf("recall: %d units of width %d with %d background floats: %w", len(offs)-1, d, len(bg), errInvalid)
@@ -71,7 +71,7 @@ func buildCloud(ctx context.Context, d int, offs []int32, src rowSource, bg []fl
 		}
 	}()
 	t := time.Now()
-	keys, err := c.center(ctx, src, uPath)
+	keys, err := c.center(ctx, src, createU)
 	if err != nil {
 		return nil, st, err
 	}
@@ -144,8 +144,8 @@ func norm(x, mu []float32) float32 {
 }
 
 // center reads the raw rows twice, streamRows at a time: the column means mu (compensated sums over all rows), then the centred, normalised
-// rows as halves into the file uPath, which is then mapped as u. It returns the hash key of every raw row, for multiplicity.
-func (c *cloud) center(ctx context.Context, src rowSource, uPath string) ([]uint64, error) {
+// rows as halves into the file createU creates, which is then mapped as u. It returns the hash key of every raw row, for multiplicity.
+func (c *cloud) center(ctx context.Context, src rowSource, createU func() (*os.File, error)) ([]uint64, error) {
 	n, d := c.n, c.d
 	raw := make([]byte, min(n, streamRows)*d*4)
 	read := func(lo, hi int) ([]byte, error) {
@@ -182,11 +182,7 @@ func (c *cloud) center(ctx context.Context, src rowSource, uPath string) ([]uint
 	for j := range c.mu {
 		c.mu[j] = sum[j] / float32(n)
 	}
-	if err := os.MkdirAll(filepath.Dir(uPath), 0o700); err != nil {
-		return nil, fmt.Errorf("recall: %w", err)
-	}
-	// The rows are what a model read out of the project's texts: readable by the user only.
-	f, err := os.OpenFile(uPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600)
+	f, err := createU()
 	if err != nil {
 		return nil, fmt.Errorf("recall: %w", err)
 	}
@@ -207,7 +203,7 @@ func (c *cloud) center(ctx context.Context, src rowSource, uPath string) ([]uint
 				inv := norm(x, c.mu)
 				out := half[2*r*d : 2*(r+1)*d]
 				for j, v := range x {
-					binary.LittleEndian.PutUint16(out[2*j:], f2h((v-c.mu[j])*inv))
+					binary.LittleEndian.PutUint16(out[2*j:], feed.HalfFromFloat32((v-c.mu[j])*inv))
 				}
 				h := uint64(14695981039346656037)
 				for j := range x {
@@ -323,7 +319,7 @@ func (c *cloud) hubness() {
 	m := min(hubRefs, n)
 	idx := make([]int32, m)
 	for i := range idx {
-		idx[i] = int32(i * n / m)
+		idx[i] = int32(i * n / m) // #nosec G115 -- i < m, so i*n/m < n, and n <= maxRows fits an int32 (rowOffset, object.check)
 	}
 	refs := c.floats(idx)
 	c.hub = make([]float32, n)

@@ -64,8 +64,7 @@ func Open(dir string, timeout time.Duration) (*Catalog, error) {
 		return nil, fmt.Errorf("catalog: open %s: %w", path, err)
 	}
 	if err := ensureBuckets(db); err != nil {
-		db.Close()
-		return nil, err
+		return nil, errors.Join(err, db.Close())
 	}
 	return &Catalog{db: db}, nil
 }

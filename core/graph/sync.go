@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/siherrmann/miner/core/ents"
 	"github.com/siherrmann/miner/core/feed"
 	"github.com/siherrmann/miner/core/knowledge"
+	"github.com/siherrmann/miner/model"
 )
 
 // algoVersion identifies how counters and pairs are derived from mention sets;
@@ -148,14 +150,26 @@ type intern struct {
 }
 
 // of returns the number of s, giving it the next one when it is new.
-func (in *intern) of(s string) uint32 {
+func (in *intern) of(s string) (uint32, error) {
 	if i, ok := in.id[s]; ok {
-		return i
+		return i, nil
 	}
-	i := uint32(len(in.names))
+	i, err := toU32(int64(len(in.names)), "entity keys")
+	if err != nil {
+		return 0, err
+	}
 	in.id[s] = i
 	in.names = append(in.names, s)
-	return i
+	return i, nil
+}
+
+// toU32 converts a count or an index to the uint32 a segment stores, so a
+// project that outgrows it fails with an error instead of wrapping.
+func toU32(v int64, what string) (uint32, error) {
+	if v < 0 || v > math.MaxUint32 {
+		return 0, fmt.Errorf("graph: %s %d does not fit in 32 bits: %w", what, v, model.ErrInvalid)
+	}
+	return uint32(v), nil
 }
 
 // edgeVal is the windows and blobs of one pair.
@@ -167,6 +181,11 @@ func pairKey(a, b uint32) uint64 {
 		a, b = b, a
 	}
 	return uint64(a)<<32 | uint64(b)
+}
+
+// unpair returns the two ends of a pair key, the smaller one first.
+func unpair(k uint64) (a, b uint32) {
+	return uint32(k >> 32), uint32(k) // #nosec G115 -- pairKey built k from two uint32: the high and the low half are each one of them
 }
 
 // syncCounts brings the entity counters, the pair counts and the co-occurrence
@@ -382,7 +401,10 @@ func syncCounts(ctx context.Context, ws *knowledge.Workspace, p Params) (SyncRep
 			return rep, fmt.Errorf("graph: the segment %s the catalog points at is unusable: %w", state.Seg, gerr)
 		}
 		for i := 0; i < oldSeg.N(); i++ {
-			in.of(oldSeg.Key(i))
+			if _, err := in.of(oldSeg.Key(i)); err != nil {
+				oldSeg.close()
+				return rep, err
+			}
 		}
 		for i := 0; i < oldSeg.N(); i++ {
 			nbr, cnt, nbl := oldSeg.Row(i)
@@ -398,7 +420,15 @@ func syncCounts(ctx context.Context, ws *knowledge.Workspace, p Params) (SyncRep
 		if d.c == 0 && d.nb == 0 {
 			continue
 		}
-		k := pairKey(in.of(pk[0]), in.of(pk[1]))
+		a, err := in.of(pk[0])
+		if err != nil {
+			return rep, err
+		}
+		b, err := in.of(pk[1])
+		if err != nil {
+			return rep, err
+		}
+		k := pairKey(a, b)
 		e := edges[k]
 		e.c += d.c
 		e.nb += d.nb
@@ -467,7 +497,15 @@ func syncCounts(ctx context.Context, ws *knowledge.Workspace, p Params) (SyncRep
 				if err := catalog.PutEntity(tx, root, row); err != nil {
 					return err
 				}
-				counts[k] = [2]uint32{uint32(row.Atoms), uint32(row.Blobs)}
+				atoms, err := toU32(int64(row.Atoms), "entity atoms")
+				if err != nil {
+					return err
+				}
+				blobs, err := toU32(int64(row.Blobs), "entity blobs")
+				if err != nil {
+					return err
+				}
+				counts[k] = [2]uint32{atoms, blobs}
 			}
 			rep.Touched[k] = true
 		}
@@ -501,7 +539,8 @@ func syncCounts(ctx context.Context, ws *knowledge.Workspace, p Params) (SyncRep
 		tseg := time.Now()
 		used := map[uint32]bool{}
 		for k := range edges {
-			used[uint32(k>>32)], used[uint32(k)] = true, true
+			a, b := unpair(k)
+			used[a], used[b] = true, true
 		}
 		order := make([]string, 0, len(used))
 		for id := range used {
@@ -520,14 +559,27 @@ func syncCounts(ctx context.Context, ws *knowledge.Workspace, p Params) (SyncRep
 				if err != nil {
 					return fmt.Errorf("graph: pair endpoint %q has no entity row: %w", k, err)
 				}
-				c = [2]uint32{uint32(row.Atoms), uint32(row.Blobs)}
+				if c[0], err = toU32(int64(row.Atoms), "entity atoms"); err != nil {
+					return err
+				}
+				if c[1], err = toU32(int64(row.Blobs), "entity blobs"); err != nil {
+					return err
+				}
 			}
 			nodes[i] = node{Key: k, Windows: c[0], Blobs: c[1]}
 		}
 		es := make([]edge, 0, len(edges))
 		for k, e := range edges {
-			a, b := newIdx[in.names[uint32(k>>32)]], newIdx[in.names[uint32(k)]]
-			es = append(es, edge{A: a, B: b, Cnt: uint32(e.c), Blobs: uint32(e.nb)})
+			ka, kb := unpair(k)
+			cnt, err := toU32(e.c, "pair windows")
+			if err != nil {
+				return err
+			}
+			nb, err := toU32(e.nb, "pair blobs")
+			if err != nil {
+				return err
+			}
+			es = append(es, edge{A: newIdx[in.names[ka]], B: newIdx[in.names[kb]], Cnt: cnt, Blobs: nb})
 		}
 		data, err := encodeSegment(nodes, es)
 		if err != nil {

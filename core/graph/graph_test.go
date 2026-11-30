@@ -29,7 +29,7 @@ func TestOpen(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, g.Seg)
 		assert.Nil(t, g.Part)
-		assert.NoError(t, g.Close())
+		assert.NotPanics(t, g.Close)
 	})
 	t.Run("a built graph opens with its segment and partition", func(t *testing.T) {
 		ws, eng := newWS(t)
@@ -81,11 +81,11 @@ func TestOpen(t *testing.T) {
 func TestGraph_Close(t *testing.T) {
 	t.Run("releases the segment", func(t *testing.T) {
 		g := smallGraph(t)
-		require.NoError(t, g.Close())
+		g.Close()
 		assert.Zero(t, g.Seg.bytes())
 	})
 	t.Run("a graph without segment closes", func(t *testing.T) {
-		assert.NoError(t, (&Graph{}).Close())
+		assert.NotPanics(t, (&Graph{}).Close)
 	})
 }
 

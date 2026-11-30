@@ -29,7 +29,7 @@ import (
 
 // bowEmbedder is a fake embedder: a hashed bag of words, unit length. It is deterministic and needs no model, so the example runs anywhere. Sig names everything that changes
 // its vectors; the library stores it with the vectors and refuses vectors of another one.
-type bowEmbedder struct{ dim int }
+type bowEmbedder struct{ dim uint32 }
 
 // Sig names the embedder; vectors of another signature are refused.
 func (bowEmbedder) Sig() string { return "example-bow" }
@@ -40,8 +40,8 @@ func (e bowEmbedder) vec(text string) []float32 {
 	v := make([]float32, e.dim)
 	for _, w := range retr.Tokens(text) {
 		h := fnv.New32a()
-		h.Write([]byte(w))
-		v[h.Sum32()%uint32(e.dim)]++
+		_, _ = h.Write([]byte(w)) // a hash.Hash never returns an error from Write (package hash)
+		v[h.Sum32()%e.dim]++
 	}
 	var n float64
 	for _, x := range v {

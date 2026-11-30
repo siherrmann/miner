@@ -46,9 +46,11 @@ type entry struct {
 	n   int   // rows (= token ids)
 }
 
-// Store is the row store of one signature.
+// Store is the row store of one signature. Its files are opened through an
+// os.Root of its directory, so no name reaches anything outside it.
 type Store struct {
 	dir  string
+	root *os.Root
 	m    meta
 	idx  map[string]entry
 	data *os.File
@@ -83,32 +85,41 @@ func Open(root, sig string) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("rowstore: %w", err)
 	}
-	s := &Store{dir: dir, m: meta{Signature: sig}, idx: map[string]entry{}}
-	if b, err := os.ReadFile(filepath.Join(dir, metaFile)); err == nil {
-		var m meta
-		if err := json.Unmarshal(b, &m); err != nil {
-			return nil, fmt.Errorf("rowstore: %s: %w", metaFile, err)
-		}
-		if m.Signature != sig {
-			return nil, fmt.Errorf("rowstore: %s holds signature %q, not %q", dir, m.Signature, sig)
-		}
-		if m.D < 0 || m.D > maxD {
-			return nil, fmt.Errorf("rowstore: %s: row width %d", metaFile, m.D)
-		}
-		s.m = m
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("rowstore: %w", err)
-	}
-	f, err := os.OpenFile(filepath.Join(dir, dataFile), os.O_RDWR|os.O_CREATE, 0o600)
+	r, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, fmt.Errorf("rowstore: %w", err)
 	}
-	s.data = f
-	if err := s.scan(); err != nil {
-		f.Close()
-		return nil, err
+	s := &Store{dir: dir, root: r, m: meta{Signature: sig}, idx: map[string]entry{}}
+	if err := s.open(sig); err != nil {
+		return nil, errors.Join(err, s.Close())
 	}
 	return s, nil
+}
+
+// open reads the meta file of the store of signature sig and opens and scans
+// its data file.
+func (s *Store) open(sig string) error {
+	if b, err := s.root.ReadFile(metaFile); err == nil {
+		var m meta
+		if err := json.Unmarshal(b, &m); err != nil {
+			return fmt.Errorf("rowstore: %s: %w", metaFile, err)
+		}
+		if m.Signature != sig {
+			return fmt.Errorf("rowstore: %s holds signature %q, not %q", s.dir, m.Signature, sig)
+		}
+		if m.D < 0 || m.D > maxD {
+			return fmt.Errorf("rowstore: %s: row width %d", metaFile, m.D)
+		}
+		s.m = m
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("rowstore: %w", err)
+	}
+	f, err := s.root.OpenFile(dataFile, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return fmt.Errorf("rowstore: %w", err)
+	}
+	s.data = f
+	return s.scan()
 }
 
 // scan rebuilds the index from rows.dat and cuts off a torn last record. Only the end of the file is
@@ -184,7 +195,7 @@ func (s *Store) Put(key string, tokens []int32, rows []float32) error {
 		if err != nil {
 			return fmt.Errorf("rowstore: %w", err)
 		}
-		if err := os.WriteFile(filepath.Join(s.dir, metaFile), b, 0o600); err != nil {
+		if err := s.root.WriteFile(metaFile, b, 0o600); err != nil {
 			return fmt.Errorf("rowstore: %w", err)
 		}
 		s.m = m
@@ -194,16 +205,20 @@ func (s *Store) Put(key string, tokens []int32, rows []float32) error {
 	if _, ok := s.idx[key]; ok {
 		return nil
 	}
+	n, err := rowCount(len(tokens))
+	if err != nil {
+		return fmt.Errorf("rowstore: put %q: %w", key, err)
+	}
 	buf := make([]byte, 6+len(key)+4+len(tokens)*4+len(rows)*4)
 	binary.LittleEndian.PutUint32(buf, recordMagic)
-	binary.LittleEndian.PutUint16(buf[4:], uint16(len(key)))
+	binary.LittleEndian.PutUint16(buf[4:], uint16(len(key))) // #nosec G115 -- len(key) <= math.MaxUint16, checked at the top
 	copy(buf[6:], key)
 	p := 6 + len(key)
-	binary.LittleEndian.PutUint32(buf[p:], uint32(len(tokens)))
+	binary.LittleEndian.PutUint32(buf[p:], n)
 	p += 4
 	start := s.end + int64(p)
 	for _, t := range tokens {
-		binary.LittleEndian.PutUint32(buf[p:], uint32(t))
+		binary.LittleEndian.PutUint32(buf[p:], uint32(t)) // #nosec G115 -- a token id is stored as its 32 bits; View reads them back the same way
 		p += 4
 	}
 	for _, v := range rows {
@@ -218,16 +233,31 @@ func (s *Store) Put(key string, tokens []int32, rows []float32) error {
 	return nil
 }
 
+// rowCount converts the rows of one record to the uint32 the record stores,
+// so a record too long for it fails with an error instead of wrapping.
+func rowCount(n int) (uint32, error) {
+	if n < 0 || n > math.MaxUint32 {
+		return 0, fmt.Errorf("rowstore: %d rows do not fit in one record", n)
+	}
+	return uint32(n), nil
+}
+
 // Close syncs and closes the store.
 func (s *Store) Close() error {
-	if s.data == nil {
-		return nil
+	var err error
+	if s.data != nil {
+		err = s.data.Sync()
+		if cerr := s.data.Close(); err == nil {
+			err = cerr
+		}
+		s.data = nil
 	}
-	err := s.data.Sync()
-	if cerr := s.data.Close(); err == nil {
-		err = cerr
+	if s.root != nil {
+		if cerr := s.root.Close(); err == nil {
+			err = cerr
+		}
+		s.root = nil
 	}
-	s.data = nil
 	return err
 }
 
@@ -296,14 +326,13 @@ func (s *Store) View(keys []string) (*View, error) {
 		v.N += e.n
 		v.Offs = append(v.Offs, v.N)
 	}
-	f, err := os.Open(filepath.Join(s.dir, dataFile))
+	f, err := s.root.Open(dataFile)
 	if err != nil {
 		return nil, fmt.Errorf("rowstore: %w", err)
 	}
 	data, err := system.Sys.MmapReadOnly(f, int(s.end))
 	if err != nil {
-		f.Close()
-		return nil, fmt.Errorf("rowstore: map %s: %w", dataFile, err)
+		return nil, errors.Join(fmt.Errorf("rowstore: map %s: %w", dataFile, err), f.Close())
 	}
 	v.f, v.data = f, data
 	v.Tokens = make([]int32, 0, v.N)
@@ -312,7 +341,7 @@ func (s *Store) View(keys []string) (*View, error) {
 		e := s.idx[k]
 		tb := data[e.off : e.off+int64(e.n)*4]
 		for j := 0; j < e.n; j++ {
-			v.Tokens = append(v.Tokens, int32(binary.LittleEndian.Uint32(tb[j*4:])))
+			v.Tokens = append(v.Tokens, int32(binary.LittleEndian.Uint32(tb[j*4:]))) // #nosec G115 -- the 32 bits Put stored of a token id, read back the same way
 		}
 		r0 := e.off + int64(e.n)*4
 		v.Rows[i] = data[r0 : r0+int64(e.n)*int64(s.m.D)*4]

@@ -80,7 +80,7 @@ func (q *query) preselect() {
 	for j := range order {
 		order[j] = j
 	}
-	key := func(j int) uint64 { return uint64(^ord(cs[j]))<<32 | uint64(j) }
+	key := func(j int) uint64 { return uint64(^ord(cs[j]))<<32 | uint64(j) } // #nosec G115 -- j is a cluster index, 0 <= j < c.k
 	slices.SortFunc(order, func(a, b int) int {
 		if key(a) < key(b) {
 			return -1

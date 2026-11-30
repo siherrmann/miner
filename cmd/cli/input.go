@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/pflag"
@@ -51,15 +52,20 @@ func InputFlags(f *pflag.FlagSet, from *string, stdin *bool, what string) {
 	f.BoolVar(stdin, "stdin", false, "read "+what+" from stdin")
 }
 
-// Input opens what a create command reads: the file from on this machine, or
-// with stdin the standard input of c, exactly one of them. The caller closes
-// it.
+// Input opens what a create command reads: the file from on this machine
+// (made absolute like the project folder, so a relative one is relative to the
+// working folder), or with stdin the standard input of c, exactly one of them.
+// The caller closes it.
 func (c *CLI) Input(from string, stdin bool) (io.ReadCloser, error) {
 	switch {
 	case stdin && from == "":
 		return io.NopCloser(c.In), nil
 	case !stdin && from != "":
-		f, err := os.Open(from)
+		p, err := filepath.Abs(from)
+		if err != nil {
+			return nil, fmt.Errorf("the input: %w", err)
+		}
+		f, err := os.Open(p) // #nosec G304 -- --from names a file the user picks on purpose, read with the user's own rights
 		if err != nil {
 			return nil, fmt.Errorf("the input: %w", err)
 		}

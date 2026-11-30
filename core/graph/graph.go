@@ -50,8 +50,8 @@ func Open(ctx context.Context, ws *knowledge.Workspace) (*Graph, error) {
 	return g, nil
 }
 
-// Close unmaps the segment.
-func (g *Graph) Close() error { return g.Seg.close() }
+// Close releases the segment. It cannot fail, see Segment.close.
+func (g *Graph) Close() { g.Seg.close() }
 
 // Community is one group of the partition.
 type Community struct {

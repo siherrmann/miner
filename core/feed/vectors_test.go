@@ -338,6 +338,13 @@ func TestHalfFromFloat32(t *testing.T) {
 		{"below half the smallest subnormal is zero", 1e-9, 0},
 		{"a tie rounds to even", 1 + 1.0/2048, 0x3c00},
 		{"rounding carries into the exponent", 2047.9999, 0x6800},
+		{"zero keeps its sign", float32(math.Copysign(0, -1)), 0x8000},
+		{"a tie rounds to even (up)", 1 + 3.0/2048, 0x3c02},
+		{"above a tie rounds up", 1 + 1.0/2048 + 1.0/65536, 0x3c01},
+		{"half the smallest subnormal rounds to zero", float32(math.Ldexp(1, -25)), 0x0000},
+		{"a subnormal tie rounds to even", float32(math.Ldexp(3, -25)), 0x0002},
+		{"rounding up into the normals", float32(math.Ldexp(1023.75, -24)), 0x0400},
+		{"rounding up the largest to infinity", 65520, 0x7c00},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, feed.HalfFromFloat32(tc.in))

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -353,5 +354,21 @@ func BenchmarkBuild(b *testing.B) {
 		rep, err := Build(ctx, c.ws, testSig, testScope)
 		require.NoError(b, err)
 		require.True(b, rep.Built)
+	}
+}
+
+func TestRowOffset(t *testing.T) {
+	for _, o := range []int{0, 5, maxRows} {
+		t.Run("converts "+strconv.Itoa(o), func(t *testing.T) {
+			got, err := rowOffset(o)
+			require.NoError(t, err)
+			assert.Equal(t, o, int(got))
+		})
+	}
+	for _, o := range []int{-1, maxRows + 1} {
+		t.Run("refuses "+strconv.Itoa(o)+" instead of wrapping", func(t *testing.T) {
+			_, err := rowOffset(o)
+			assert.ErrorIs(t, err, errInvalid)
+		})
 	}
 }

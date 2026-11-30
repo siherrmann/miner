@@ -27,6 +27,15 @@ import (
 // before they put them in place; List never shows them.
 const tmpPrefix = ".store-tmp-"
 
+// dirMode and fileMode are the modes of the folders and files the store
+// creates, before the umask: the usual modes of a project's folders and
+// source files, which other tools and users of the machine read like any
+// other checkout. A file that is replaced keeps the mode it had (keepMode).
+const (
+	dirMode  = 0o755
+	fileMode = 0o644
+)
+
 // Store is a store.Store backed by a folder on disk.
 type Store struct {
 	root *os.Root
@@ -37,7 +46,8 @@ var _ store.Store = (*Store)(nil)
 // New opens the folder dir as a store, creating it when it is missing. The
 // caller closes the store.
 func New(dir string) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	// #nosec G301 -- project folders: enterable and readable like any other checkout (dirMode).
+	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return nil, fmt.Errorf("local: create %s: %w", dir, err)
 	}
 	root, err := os.OpenRoot(dir)
@@ -221,7 +231,11 @@ func (s *Store) WriteFrom(ctx context.Context, p string, r io.Reader) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := s.temp(ctx, p, r)
+	mode, keep, err := s.keepMode(p)
+	if err != nil {
+		return err
+	}
+	tmp, err := s.temp(ctx, p, r, mode, keep)
 	if err != nil {
 		return err
 	}
@@ -240,7 +254,7 @@ func (s *Store) Create(ctx context.Context, p string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := s.temp(ctx, p, bytes.NewReader(data))
+	tmp, err := s.temp(ctx, p, bytes.NewReader(data), fileMode, false)
 	if err != nil {
 		return err
 	}
@@ -258,22 +272,47 @@ func (s *Store) Create(ctx context.Context, p string, data []byte) error {
 	return nil
 }
 
+// keepMode is the mode a write of p gives the file: the permission bits of the
+// file it replaces (an executable script stays executable, a private file
+// stays private), keep reporting that they must be set exactly, past the
+// umask; or fileMode for a new file, under the umask like any created file.
+func (s *Store) keepMode(p string) (mode fs.FileMode, keep bool, err error) {
+	fi, err := s.root.Lstat(name(p))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fileMode, false, nil
+	case err != nil:
+		return 0, false, fmt.Errorf("local: write %s: %w", p, err)
+	case !fi.Mode().IsRegular():
+		return fileMode, false, nil
+	}
+	return fi.Mode().Perm(), true, nil
+}
+
 // temp creates the parent folders of p and a synced temporary file in them
-// holding the bytes of r, and returns its name in the root.
-func (s *Store) temp(ctx context.Context, p string, r io.Reader) (string, error) {
+// holding the bytes of r, with mode (set exactly when keep, else under the
+// umask), and returns its name in the root.
+func (s *Store) temp(ctx context.Context, p string, r io.Reader, mode fs.FileMode, keep bool) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	dir := path.Dir(p)
-	if err := s.root.MkdirAll(name(dir), 0o755); err != nil {
+	// #nosec G301 -- project folders: enterable and readable like any other checkout (dirMode).
+	if err := s.root.MkdirAll(name(dir), dirMode); err != nil {
 		return "", fmt.Errorf("local: write %s: %w", p, err)
 	}
 	tmp := name(path.Join(dir, tmpPrefix+rand.Text()))
-	f, err := s.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	// #nosec G302 -- project files are source files: readable like any other checkout (fileMode), or the mode the replaced file had.
+	f, err := s.root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return "", fmt.Errorf("local: write %s: %w", p, err)
 	}
-	_, err = io.Copy(f, r)
+	if keep {
+		err = f.Chmod(mode)
+	}
+	if err == nil {
+		_, err = io.Copy(f, r)
+	}
 	if err == nil {
 		err = f.Sync()
 	}
@@ -311,7 +350,8 @@ func (s *Store) Move(ctx context.Context, from, to string) error {
 	if _, err := s.root.Lstat(name(to)); err == nil {
 		return fmt.Errorf("%w: %s", store.ErrExists, to)
 	}
-	if err := s.root.MkdirAll(name(path.Dir(to)), 0o755); err != nil {
+	// #nosec G301 -- project folders: enterable and readable like any other checkout (dirMode).
+	if err := s.root.MkdirAll(name(path.Dir(to)), dirMode); err != nil {
 		return fmt.Errorf("local: move %s to %s: %w", from, to, err)
 	}
 	if err := s.root.Rename(name(from), name(to)); err != nil {
@@ -326,7 +366,8 @@ func (s *Store) MkdirAll(ctx context.Context, p string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.root.MkdirAll(name(p), 0o755); err != nil {
+	// #nosec G301 -- project folders: enterable and readable like any other checkout (dirMode).
+	if err := s.root.MkdirAll(name(p), dirMode); err != nil {
 		return fmt.Errorf("local: mkdir %s: %w", p, err)
 	}
 	return nil

@@ -76,7 +76,7 @@ func buildWGraph(seg *Segment, totalWindows int64, p Params) *built {
 		if seg.windows(i) >= p.MinNodeWindows {
 			if d := p.damp(seg.windows(i), totalWindows); d > 0 {
 				damp[i] = d
-				b.Index[i] = int32(len(b.Node))
+				b.Index[i] = int32(len(b.Node)) // #nosec G115 -- len(b.Node) <= i < seg.N() <= maxSegNodes (checkNodes)
 				b.Node = append(b.Node, int32(i))
 			}
 		}
@@ -87,7 +87,7 @@ func buildWGraph(seg *Segment, totalWindows int64, p Params) *built {
 	for _, i := range b.Node {
 		nbr, cnt, _ := seg.Row(int(i))
 		for k, j := range nbr {
-			if int32(j) <= i || b.Index[j] < 0 {
+			if int32(j) <= i || b.Index[j] < 0 { // #nosec G115 -- parseSegment checked j < seg.N() <= maxSegNodes
 				continue
 			}
 			c := float64(cnt[k])
@@ -160,11 +160,14 @@ func decodePartition(b []byte) (*Partition, error) {
 		return nil, fmt.Errorf("graph: not a partition")
 	}
 	n64, np64 := binary.LittleEndian.Uint64(b[8:]), binary.LittleEndian.Uint64(b[32:])
-	// both counts are bounded by the size before they are multiplied: no product overflows
-	if n64 > uint64(len(b))/8 || np64 > uint64(len(b))/8 || len(b) != 40+8*int(n64)+8*int(np64) {
+	// both counts are bounded by the size before they are converted and multiplied: no product overflows
+	if n64 > uint64(len(b))/8 || np64 > uint64(len(b))/8 {
 		return nil, fmt.Errorf("graph: partition is truncated")
 	}
-	n, np := int(n64), int(np64)
+	n, np := int(n64), int(np64) // #nosec G115 -- both are at most len(b)/8, checked above
+	if len(b) != 40+8*n+8*np {
+		return nil, fmt.Errorf("graph: partition is truncated")
+	}
 	p := &Partition{SegSeq: binary.LittleEndian.Uint64(b[16:]), NextFine: binary.LittleEndian.Uint32(b[24:]),
 		NextCoarse: binary.LittleEndian.Uint32(b[28:])}
 	off := 40
@@ -272,7 +275,7 @@ func computeCommunities(ctx context.Context, seg *Segment, totalWindows int64, p
 			fresh := int32(1 << 30)
 			for i := range init {
 				if known[i] {
-					init[i] = int32(prevID[i])
+					init[i] = int32(prevID[i]) // #nosec G115 -- a label is only compared for equality (densify); uint32 to int32 is a bijection, so distinct IDs stay distinct
 				} else {
 					init[i] = fresh
 					fresh++

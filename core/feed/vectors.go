@@ -282,8 +282,8 @@ func writeVecInfo(tx *catalog.Tx, root string, info model.VectorInfo) error {
 // rowSum is the share of one stored vector in model.VectorInfo.Sum.
 func rowSum(hash string, row []byte) uint64 {
 	h := fnv.New64a()
-	h.Write([]byte(hash))
-	h.Write(row)
+	_, _ = h.Write([]byte(hash)) // a hash.Hash never returns an error from Write (package hash)
+	_, _ = h.Write(row)
 	return h.Sum64()
 }
 
@@ -315,7 +315,7 @@ func HalfFromFloat32(f float32) uint16 {
 		if rem > half || (rem == half && m&1 == 1) {
 			m++
 		}
-		return sign | uint16(m)
+		return sign | uint16(m) // #nosec G115 -- a 24-bit mantissa shifted right by at least 14 and rounded up once: m <= 0x400
 	}
 	m := mant >> 13
 	rem := mant & 0x1fff
@@ -323,7 +323,7 @@ func HalfFromFloat32(f float32) uint16 {
 	if rem > 0x1000 || (rem == 0x1000 && h&1 == 1) {
 		h++ // may carry into the exponent, which is the correct rounding
 	}
-	return sign | uint16(h)
+	return sign | uint16(h) // #nosec G115 -- e < 0x1f, so h <= 0x7bff before rounding and <= 0x7c00 after
 }
 
 // HalfToFloat32 converts from IEEE binary16.

@@ -102,7 +102,7 @@ func Open(ctx context.Context, ws *knowledge.Workspace, o OpenOptions) (*Index, 
 		x.entSeg[i] = -1
 		if x.g.Seg != nil {
 			if n, ok := x.g.Seg.Lookup(k); ok {
-				x.entSeg[i] = int32(n)
+				x.entSeg[i] = int32(n) // #nosec G115 -- a segment holds at most math.MaxInt32 nodes (graph.checkNodes)
 			}
 		}
 		x.hub[i] = int(d.EntOff[i+1]-d.EntOff[i]) > hubDF

@@ -229,6 +229,11 @@ type reference struct {
 	steps steps
 }
 
+// uAt creates the file of U at p, the way the cache's Create does in a build.
+func uAt(p string) func() (*os.File, error) {
+	return func() (*os.File, error) { return os.OpenFile(p, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o600) }
+}
+
 // loadFixture reads the fixture of the case name for this architecture and checks that the generator still makes its inputs.
 func loadFixture(t testing.TB, name string) *reference {
 	t.Helper()
@@ -253,7 +258,7 @@ func loadReference(t testing.TB, name string) *reference {
 	t.Helper()
 	ref := loadFixture(t, name)
 	var err error
-	ref.cloud, ref.steps, err = buildCloud(context.Background(), ref.in.d, offsOf(ref.in.offs), rowsSource(ref.in.rows), ref.in.bg, filepath.Join(t.TempDir(), "u"))
+	ref.cloud, ref.steps, err = buildCloud(context.Background(), ref.in.d, offsOf(ref.in.offs), rowsSource(ref.in.rows), ref.in.bg, uAt(filepath.Join(t.TempDir(), "u")))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, ref.cloud.close()) })
 	return ref
@@ -268,7 +273,7 @@ func (r *reference) newCloudOf() *cloud {
 func (r *reference) centered(t testing.TB) (*cloud, []uint64) {
 	t.Helper()
 	c := r.newCloudOf()
-	keys, err := c.center(context.Background(), rowsSource(r.in.rows), filepath.Join(t.TempDir(), "u"))
+	keys, err := c.center(context.Background(), rowsSource(r.in.rows), uAt(filepath.Join(t.TempDir(), "u")))
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, c.close()) })
 	return c, keys
@@ -330,7 +335,7 @@ func TestBuildCloud(t *testing.T) {
 
 	in := loadFixture(t, "small").in
 	build := func(offs []int32, src rowSource, bg []float32) error {
-		c, _, err := buildCloud(context.Background(), in.d, offs, src, bg, filepath.Join(t.TempDir(), "u"))
+		c, _, err := buildCloud(context.Background(), in.d, offs, src, bg, uAt(filepath.Join(t.TempDir(), "u")))
 		if err == nil {
 			require.NoError(t, c.close())
 		}
@@ -340,7 +345,7 @@ func TestBuildCloud(t *testing.T) {
 
 	t.Run("writes U to its file", func(t *testing.T) {
 		p := filepath.Join(t.TempDir(), "u")
-		c, _, err := buildCloud(context.Background(), in.d, offsOf(in.offs), src, in.bg, p)
+		c, _, err := buildCloud(context.Background(), in.d, offsOf(in.offs), src, in.bg, uAt(p))
 		require.NoError(t, err)
 		defer c.close()
 		b, err := os.ReadFile(p)
@@ -369,7 +374,7 @@ func TestBuildCloud(t *testing.T) {
 	t.Run("stops when the context ends", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		_, _, err := buildCloud(ctx, in.d, offsOf(in.offs), src, in.bg, filepath.Join(t.TempDir(), "u"))
+		_, _, err := buildCloud(ctx, in.d, offsOf(in.offs), src, in.bg, uAt(filepath.Join(t.TempDir(), "u")))
 		assert.ErrorIs(t, err, context.Canceled)
 	})
 }
@@ -530,7 +535,7 @@ func BenchmarkBuildCloud(b *testing.B) {
 	p := filepath.Join(b.TempDir(), "u")
 	b.ReportAllocs()
 	for b.Loop() {
-		c, _, err := buildCloud(context.Background(), d, offs, rowsSource(rows), rows[:3*d], p)
+		c, _, err := buildCloud(context.Background(), d, offs, rowsSource(rows), rows[:3*d], uAt(p))
 		require.NoError(b, err)
 		require.NoError(b, c.close())
 	}

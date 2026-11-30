@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"path"
 	"sort"
 	"strings"
@@ -140,8 +141,14 @@ func Build(ctx context.Context, ws *knowledge.Workspace, o BuildOptions) (BuildR
 		if err != nil {
 			return rep, fmt.Errorf("retr: %s: %w", b.path, err)
 		}
+		if _, err := toU32(len(data), "bytes of a blob"); err != nil {
+			return rep, fmt.Errorf("retr: %s: %w", b.path, err)
+		}
+		bidx, err := toU32(len(d.Blobs), "blobs")
+		if err != nil {
+			return rep, err
+		}
 		d.Blobs = append(d.Blobs, Blob{Hash: b.hash, Path: b.path, Test: feed.IsTestFile(b.path), Tree: b.tree})
-		bidx := uint32(len(d.Blobs) - 1)
 		refs := ms.Chunks
 		if len(refs) == 0 {
 			refs = ms.Atoms
@@ -154,14 +161,18 @@ func Build(ctx context.Context, ws *knowledge.Workspace, o BuildOptions) (BuildR
 				return rep, fmt.Errorf("retr: %s: chunk [%d,%d) outside the blob", b.path, r.Start, r.End)
 			}
 			text := string(data[r.Start:r.End])
+			ci, err := toU32(len(d.Chunks), "chunks")
+			if err != nil {
+				return rep, err
+			}
 			vi, ok := vecOf[r.Hash]
 			if !ok {
-				vi = uint32(len(d.VecHash))
+				vi = uint32(len(d.VecHash)) // #nosec G115 -- every vector comes with a chunk: len(d.VecHash) <= len(d.Chunks) = ci, checked above
 				vecOf[r.Hash] = vi
 				d.VecHash = append(d.VecHash, r.Hash)
 			}
-			ci := uint32(len(d.Chunks))
-			d.Chunks = append(d.Chunks, Chunk{Blob: bidx, Start: uint32(r.Start), End: uint32(r.End), Vec: vi})
+			start, end := uint32(r.Start), uint32(r.End) // #nosec G115 -- 0 <= Start < End <= len(data), which toU32 checked above
+			d.Chunks = append(d.Chunks, Chunk{Blob: bidx, Start: start, End: end, Vec: vi})
 			// entities: the mentions that start inside the chunk
 			lo := sort.Search(len(ments), func(i int) bool { return ments[i].Start >= r.Start })
 			var keys []string
@@ -201,21 +212,24 @@ func Build(ctx context.Context, ws *knowledge.Workspace, o BuildOptions) (BuildR
 
 	// --- exact channel
 	nodeIdx := map[string]uint32{}
-	addNode := func(key, name, kind string, test bool) uint32 {
+	addNode := func(key, name, kind string, test bool) (uint32, error) {
 		if i, ok := nodeIdx[key]; ok {
-			return i
+			return i, nil
 		}
-		i := uint32(len(d.XNodes))
+		i, err := toU32(len(d.XNodes), "exact nodes")
+		if err != nil {
+			return 0, err
+		}
 		d.XNodes = append(d.XNodes, XNode{Key: key, Name: name, Kind: kind, Test: test})
 		nodeIdx[key] = i
-		return i
+		return i, nil
 	}
 	chunksIn := func(f fileInfo, s, e, limit int) []uint32 {
 		cs := d.Chunks[f.chunks[0]:f.chunks[1]]
 		lo := sort.Search(len(cs), func(i int) bool { return int(cs[i].End) > s })
 		var out []uint32
 		for i := lo; i < len(cs) && int(cs[i].Start) < e; i++ {
-			out = append(out, uint32(f.chunks[0]+i))
+			out = append(out, uint32(f.chunks[0]+i)) // #nosec G115 -- a chunk index below len(d.Chunks), whose every index passed toU32
 			if limit > 0 && len(out) >= limit {
 				break
 			}
@@ -250,11 +264,17 @@ func Build(ctx context.Context, ws *knowledge.Workspace, o BuildOptions) (BuildR
 				if strings.Contains(name, ".") && kind == "func" {
 					kind = "method"
 				}
-				ni := addNode(key, name, kind, blobRow.Test)
+				ni, err := addNode(key, name, kind, blobRow.Test)
+				if err != nil {
+					return rep, err
+				}
 				d.XNodes[ni].Chunks = append(d.XNodes[ni].Chunks, chunksIn(f, e.Start, e.End, 3)...)
 				bare := name[strings.LastIndex(name, ".")+1:]
 				byBare[bare] = append(byBare[bare], symDef{ni, f.dir, name})
-				pk := addNode("pkg:"+f.dir, f.dir, "pkg", false)
+				pk, err := addNode("pkg:"+f.dir, f.dir, "pkg", false)
+				if err != nil {
+					return rep, err
+				}
 				d.XEdges = append(d.XEdges, XEdge{A: pk, B: ni, Typ: xDefines})
 			case catalog.EdgeCalls, catalog.EdgeImports:
 				pending2 = append(pending2, struct {
@@ -269,7 +289,10 @@ func Build(ctx context.Context, ws *knowledge.Workspace, o BuildOptions) (BuildR
 			}
 			key := al.Canon(e.Dst)
 			class, rest := ents.SplitKey(key)
-			ni := addNode(key, rest, class, blobRow.Test)
+			ni, err := addNode(key, rest, class, blobRow.Test)
+			if err != nil {
+				return rep, err
+			}
 			const limit = 12
 			cs := chunksIn(f, e.Start, e.End, limit+1)
 			if len(cs) > limit {
@@ -280,7 +303,10 @@ func Build(ctx context.Context, ws *knowledge.Workspace, o BuildOptions) (BuildR
 				assigns = append(assigns, entAssign{key, cs})
 			}
 			if e.Src != "" {
-				si := addNode(al.Canon(e.Src), "", "", blobRow.Test)
+				si, err := addNode(al.Canon(e.Src), "", "", blobRow.Test)
+				if err != nil {
+					return rep, err
+				}
 				d.XEdges = append(d.XEdges, XEdge{A: si, B: ni, Typ: xContains})
 			}
 		}
@@ -420,7 +446,11 @@ func Build(ctx context.Context, ws *knowledge.Workspace, o BuildOptions) (BuildR
 			d.PostChunk = append(d.PostChunk, c)
 			d.PostTF = append(d.PostTF, m[c])
 		}
-		d.PostOff = append(d.PostOff, uint32(len(d.PostChunk)))
+		off, err := toU32(len(d.PostChunk), "postings")
+		if err != nil {
+			return rep, err
+		}
+		d.PostOff = append(d.PostOff, off)
 	}
 	d.DocLen = docLen
 	// entity postings
@@ -441,7 +471,11 @@ func Build(ctx context.Context, ws *knowledge.Workspace, o BuildOptions) (BuildR
 		cs := entMap[k]
 		sort.Slice(cs, func(a, b int) bool { return cs[a] < cs[b] })
 		d.EntChunk = append(d.EntChunk, cs...)
-		d.EntOff = append(d.EntOff, uint32(len(d.EntChunk)))
+		off, err := toU32(len(d.EntChunk), "entity postings")
+		if err != nil {
+			return rep, err
+		}
+		d.EntOff = append(d.EntOff, off)
 	}
 	d.ChunkOff = append(d.ChunkOff, 0)
 	for _, keys := range chunkEnts {
@@ -449,7 +483,11 @@ func Build(ctx context.Context, ws *knowledge.Workspace, o BuildOptions) (BuildR
 		for _, k := range keys {
 			d.ChunkEnt = append(d.ChunkEnt, entIdx[k])
 		}
-		d.ChunkOff = append(d.ChunkOff, uint32(len(d.ChunkEnt)))
+		off, err := toU32(len(d.ChunkEnt), "chunk entities")
+		if err != nil {
+			return rep, err
+		}
+		d.ChunkOff = append(d.ChunkOff, off)
 	}
 	rep.Terms, rep.Entities = len(d.Terms), len(d.EntKeys)
 	rep.LexDur = time.Since(tl)
@@ -521,6 +559,15 @@ func Build(ctx context.Context, ws *knowledge.Workspace, o BuildOptions) (BuildR
 	}
 	rep.TotalDur = time.Since(t0)
 	return rep, nil
+}
+
+// toU32 converts a count or an offset of the index to the uint32 the index
+// stores, so a project that outgrows it fails with an error instead of wrapping.
+func toU32(v int, what string) (uint32, error) {
+	if v < 0 || v > math.MaxUint32 {
+		return 0, fmt.Errorf("retr: %d %s do not fit in 32 bits: %w", v, what, model.ErrInvalid)
+	}
+	return uint32(v), nil
 }
 
 // appendUnique appends k to s unless s holds it already.

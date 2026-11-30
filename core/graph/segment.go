@@ -3,8 +3,11 @@ package graph
 import (
 	"encoding/binary"
 	"fmt"
+	"math"
 	"sort"
 	"unsafe"
+
+	"github.com/siherrmann/miner/model"
 )
 
 // The co-occurrence segment is a symmetric CSR graph in one object of the blob store
@@ -31,6 +34,19 @@ const segMagic = "KBCSR001"
 // hdrSize is the size of the segment header.
 const hdrSize = 96
 
+// maxSegNodes bounds the nodes of a segment: a node index is a uint32 in the
+// file and an int32 in the weighted graph Louvain runs on.
+const maxSegNodes = math.MaxInt32
+
+// checkNodes refuses a node count beyond maxSegNodes, so a project with more
+// entities fails with an error instead of wrapping its node indexes.
+func checkNodes(n uint64) error {
+	if n > maxSegNodes {
+		return fmt.Errorf("graph: %d segment nodes exceed %d: %w", n, maxSegNodes, model.ErrInvalid)
+	}
+	return nil
+}
+
 // node is one row of the node table written into a segment.
 type node struct {
 	Key     string
@@ -51,7 +67,7 @@ func align8(n uint64) uint64 { return (n + 7) &^ 7 }
 // littleEndian reports whether the host stores integers little endian.
 func littleEndian() bool {
 	x := uint16(1)
-	return *(*byte)(unsafe.Pointer(&x)) == 1
+	return *(*byte)(unsafe.Pointer(&x)) == 1 // #nosec G103 -- reads the first byte of a local uint16, inside its 2 bytes
 }
 
 // encodeSegment encodes nodes (sorted by key) and edges (any order, A != B).
@@ -59,6 +75,9 @@ func littleEndian() bool {
 func encodeSegment(nodes []node, edges []edge) ([]byte, error) {
 	if !sort.SliceIsSorted(nodes, func(i, j int) bool { return nodes[i].Key < nodes[j].Key }) {
 		return nil, fmt.Errorf("graph: segment nodes must be sorted by key")
+	}
+	if err := checkNodes(uint64(len(nodes))); err != nil {
+		return nil, err
 	}
 	n := len(nodes)
 	deg := make([]uint64, n+1)
@@ -200,7 +219,7 @@ func u64s(b []byte, off, count uint64) []uint64 {
 	if count == 0 {
 		return nil
 	}
-	return unsafe.Slice((*uint64)(unsafe.Pointer(&b[off])), int(count))
+	return unsafe.Slice((*uint64)(unsafe.Pointer(&b[off])), int(count)) // #nosec G103 G115 -- parseSegment checked off 8-aligned on 8-aligned bytes and off+8*count <= len(b), so count fits int
 }
 
 // u32s views count uint32 values of b at off in place.
@@ -208,7 +227,7 @@ func u32s(b []byte, off, count uint64) []uint32 {
 	if count == 0 {
 		return nil
 	}
-	return unsafe.Slice((*uint32)(unsafe.Pointer(&b[off])), int(count))
+	return unsafe.Slice((*uint32)(unsafe.Pointer(&b[off])), int(count)) // #nosec G103 G115 -- parseSegment checked off 4-aligned on 8-aligned bytes and off+4*count <= len(b), so count fits int
 }
 
 // parseSegment reads an encoded segment. The bytes are used in place and must
@@ -220,9 +239,10 @@ func parseSegment(data []byte) (*Segment, error) {
 	if !littleEndian() {
 		return nil, fmt.Errorf("graph: segments need a little-endian host")
 	}
-	if len(data) > 0 && uintptr(unsafe.Pointer(&data[0]))%8 != 0 {
-		data = append(make([]byte, 0, len(data)+8), data...) // the typed views need 8-byte alignment
-		if uintptr(unsafe.Pointer(&data[0]))%8 != 0 {
+	if len(data) > 0 && uintptr(unsafe.Pointer(&data[0]))%8 != 0 { // #nosec G103 -- only the address is read, to check the alignment of the typed views
+		// the typed views need 8-byte alignment
+		data = append(make([]byte, 0, len(data)+8), data...)
+		if uintptr(unsafe.Pointer(&data[0]))%8 != 0 { // #nosec G103 -- only the address is read, to check the alignment of the typed views
 			return nil, fmt.Errorf("graph: cannot align the segment bytes")
 		}
 	}
@@ -235,6 +255,9 @@ func parseSegment(data []byte) (*Segment, error) {
 	// n, m and kb are bounded by the size before they are multiplied: no product overflows
 	if n >= size/8 || m > size/4 || kb > size {
 		return nil, fmt.Errorf("graph: segment counts exceed its %d bytes", size)
+	}
+	if err := checkNodes(n); err != nil {
+		return nil, err
 	}
 	sections := []struct{ off, bytes, align uint64 }{
 		{h(3), 8 * (n + 1), 8}, {h(4), 4 * m, 4}, {h(5), 4 * m, 4}, {h(6), 4 * m, 4},
@@ -283,16 +306,16 @@ func monotone(offs []uint64, end uint64) bool {
 	return true
 }
 
-// close releases the bytes of the segment.
-func (s *Segment) close() error {
+// close releases the bytes of the segment. It cannot fail: the bytes are a
+// slice the garbage collector frees, not a mapping or a file.
+func (s *Segment) close() {
 	if s != nil {
 		s.data = nil
 	}
-	return nil
 }
 
 // N is the number of nodes.
-func (s *Segment) N() int { return int(s.n) }
+func (s *Segment) N() int { return int(s.n) } // #nosec G115 -- parseSegment checked n <= maxSegNodes
 
 // bytes is the file size.
 func (s *Segment) bytes() int { return len(s.data) }

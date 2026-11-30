@@ -1,6 +1,8 @@
 package retr
 
 import (
+	"math"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,6 +13,7 @@ import (
 	"github.com/siherrmann/miner/core/feed"
 	"github.com/siherrmann/miner/core/feed/feedtest"
 	"github.com/siherrmann/miner/core/knowledge"
+	"github.com/siherrmann/miner/model"
 )
 
 func TestBuild(t *testing.T) {
@@ -86,6 +89,22 @@ func embedBlobs(t *testing.T, ws *knowledge.Workspace) map[string]bool {
 		}
 	}
 	return out
+}
+
+func TestToU32(t *testing.T) {
+	for _, v := range []int{0, 7, math.MaxUint32} {
+		t.Run("converts "+strconv.Itoa(v), func(t *testing.T) {
+			got, err := toU32(v, "chunks")
+			require.NoError(t, err)
+			assert.Equal(t, uint64(v), uint64(got))
+		})
+	}
+	for _, v := range []int{-1, math.MaxUint32 + 1, math.MaxInt} {
+		t.Run("refuses "+strconv.Itoa(v)+" instead of wrapping", func(t *testing.T) {
+			_, err := toU32(v, "chunks")
+			assert.ErrorIs(t, err, model.ErrInvalid)
+		})
+	}
 }
 
 func TestAppendUnique(t *testing.T) {

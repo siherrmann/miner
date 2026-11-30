@@ -6,9 +6,9 @@ import (
 	"encoding/binary"
 	"encoding/gob"
 	"fmt"
+	"math"
 	"os"
 	"path"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -78,9 +78,6 @@ func indexerOf(layout Layout) (*indexer[thinIndex, model.Node], error) {
 	return newIndexer[thinIndex, model.Node](layout.Store, c, layout.Data(), path.Base(layout.Index())), nil
 }
 
-// dataPath is the local copy of the current data file.
-func (ix *indexer[Meta, Record]) dataPath() (string, error) { return ix.c.Path(ix.dataName) }
-
 // metaKey is the store path of the sidecar of the index.
 func (ix *indexer[Meta, Record]) metaKey() string { return path.Join(ix.dir, ix.name+".gob.index") }
 
@@ -97,15 +94,7 @@ func (ix *indexer[Meta, Record]) newDataName() string {
 // from-scratch rebuild. Nothing refers to it until SaveMeta publishes it.
 func (ix *indexer[Meta, Record]) Create() error {
 	name := ix.newDataName()
-	local, err := ix.c.Path(name)
-	if err != nil {
-		return err
-	}
-	// The cache holds the project's index: readable by the user only.
-	if err := os.MkdirAll(filepath.Dir(local), 0o700); err != nil {
-		return fmt.Errorf("failed to create the cache folder: %w", err)
-	}
-	f, err := os.Create(local)
+	f, err := ix.c.Create(name)
 	if err != nil {
 		return fmt.Errorf("failed to create mmap data file: %w", err)
 	}
@@ -154,8 +143,12 @@ func (ix *indexer[Meta, Record]) Append(record Record) (int64, error) {
 	if err := gob.NewEncoder(&buf).Encode(record); err != nil {
 		return 0, fmt.Errorf("failed to encode record: %w", err)
 	}
+	n, err := recordLen(buf.Len())
+	if err != nil {
+		return 0, err
+	}
 	lenBuf := make([]byte, 4)
-	binary.LittleEndian.PutUint32(lenBuf, uint32(buf.Len()))
+	binary.LittleEndian.PutUint32(lenBuf, n)
 
 	startOffset := ix.offset
 	if _, err := ix.dataFile.Write(lenBuf); err != nil {
@@ -166,6 +159,16 @@ func (ix *indexer[Meta, Record]) Append(record Record) (int64, error) {
 	}
 	ix.offset += 4 + int64(buf.Len())
 	return startOffset, nil
+}
+
+// recordLen converts the size of an encoded record to its uint32 length
+// prefix, so a record too large for it fails with an error instead of
+// wrapping.
+func recordLen(n int) (uint32, error) {
+	if n < 0 || n > math.MaxUint32 {
+		return 0, fmt.Errorf("a record of %d bytes does not fit its length prefix: %w", n, model.ErrInvalid)
+	}
+	return uint32(n), nil
 }
 
 // SaveMeta syncs and closes the new data file, pushes it to the store,
@@ -224,11 +227,7 @@ func (ix *indexer[Meta, Record]) Load(ctx context.Context) error {
 	if !ok {
 		return fmt.Errorf("failed to open mmap data file %s: %w", ix.dataName, store.ErrNotFound)
 	}
-	local, err := ix.dataPath()
-	if err != nil {
-		return err
-	}
-	dataFile, err := os.Open(local)
+	dataFile, err := ix.c.Open(ix.dataName)
 	if err != nil {
 		return fmt.Errorf("failed to open mmap data file: %w", err)
 	}
@@ -265,11 +264,7 @@ func (ix *indexer[Meta, Record]) Decode(offset int64) (Record, error) {
 // when it is not mapped.
 func (ix *indexer[Meta, Record]) decodeFromDisk(offset int64) (Record, error) {
 	var zero Record
-	local, err := ix.dataPath()
-	if err != nil {
-		return zero, err
-	}
-	f, err := os.Open(local)
+	f, err := ix.c.Open(ix.dataName)
 	if err != nil {
 		return zero, fmt.Errorf("failed to open data file: %w", err)
 	}

@@ -31,7 +31,7 @@ func (c *corpus) direct(t testing.TB, q Question, k int) []Hit {
 	for i, o := range v.Offs {
 		offs[i] = int32(o)
 	}
-	cl, _, err := buildCloud(ctx, v.D, offs, v.CopyRange, bg, filepath.Join(t.TempDir(), "u"))
+	cl, _, err := buildCloud(ctx, v.D, offs, v.CopyRange, bg, uAt(filepath.Join(t.TempDir(), "u")))
 	require.NoError(t, err)
 	defer cl.close()
 	qr := cl.newQuery(floatRows(q.Rows, v.D))

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"io"
 
 	"github.com/siherrmann/miner/core/knowledge"
 	"github.com/siherrmann/miner/core/system"
@@ -57,23 +57,19 @@ func open(ctx context.Context, ws *knowledge.Workspace, m meta) (*object, *cloud
 			return nil, nil, fmt.Errorf("recall: the store has no %s: %w", rel, ErrNoCloud)
 		}
 	}
-	objPath, err := ws.Cache().Path(m.Object)
+	of, err := ws.Cache().Open(m.Object)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("recall: %w", err)
 	}
-	raw, err := os.ReadFile(objPath)
-	if err != nil {
+	raw, err := io.ReadAll(of)
+	if err = errors.Join(err, of.Close()); err != nil {
 		return nil, nil, fmt.Errorf("recall: %w", err)
 	}
 	o, err := decodeObject(raw)
 	if err != nil {
 		return nil, nil, err
 	}
-	uPath, err := ws.Cache().Path(m.U)
-	if err != nil {
-		return nil, nil, err
-	}
-	f, err := os.Open(uPath)
+	f, err := ws.Cache().Open(m.U)
 	if err != nil {
 		return nil, nil, fmt.Errorf("recall: %w", err)
 	}

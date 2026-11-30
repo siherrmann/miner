@@ -2,6 +2,8 @@ package cache
 
 import (
 	"bytes"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,6 +40,24 @@ func newCache(t *testing.T, st store.Store) *Cache {
 	return c
 }
 
+// folderRoot is an os.Root of the folder dir, closed when the test ends.
+func folderRoot(t *testing.T, dir string) *os.Root {
+	t.Helper()
+	r, err := os.OpenRoot(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, r.Close()) })
+	return r
+}
+
+// cacheRoot is an os.Root of the local folder of c, closed when the test ends.
+func cacheRoot(t *testing.T, c *Cache) *os.Root {
+	t.Helper()
+	r, err := c.root()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, r.Close()) })
+	return r
+}
+
 // localCopy reads the local copy of rel.
 func localCopy(t *testing.T, c *Cache, rel string) string {
 	t.Helper()
@@ -71,11 +91,11 @@ func TestCache_Dir(t *testing.T) {
 func TestCache_key(t *testing.T) {
 	c, err := New(nil, "data", filepath.Join("l", "c"))
 	require.NoError(t, err)
-	t.Run("maps rel below base and below the folder", func(t *testing.T) {
-		key, loc, err := c.key("a/b.bin")
+	t.Run("maps rel below base and to its name in the folder", func(t *testing.T) {
+		key, name, err := c.key("a/b.bin")
 		require.NoError(t, err)
 		assert.Equal(t, "data/a/b.bin", key)
-		assert.Equal(t, filepath.Join("l", "c", "a", "b.bin"), loc)
+		assert.Equal(t, filepath.Join("a", "b.bin"), name)
 	})
 	t.Run("refuses a path that leaves the folder", func(t *testing.T) {
 		_, _, err := c.key("../x")
@@ -93,20 +113,112 @@ func TestCache_Path(t *testing.T) {
 	})
 }
 
+func TestCache_root(t *testing.T) {
+	t.Run("creates the missing folder readable by the user only", func(t *testing.T) {
+		dir := filepath.Join(t.TempDir(), "c")
+		c, err := New(nil, "", dir)
+		require.NoError(t, err)
+		cacheRoot(t, c)
+		info, err := os.Stat(dir)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+	})
+	t.Run("a folder that is a file fails", func(t *testing.T) {
+		file := filepath.Join(t.TempDir(), "file")
+		require.NoError(t, os.WriteFile(file, nil, 0o600))
+		c, err := New(nil, "", file)
+		require.NoError(t, err)
+		_, err = c.root()
+		assert.Error(t, err)
+	})
+}
+
+func TestCache_Open(t *testing.T) {
+	t.Run("opens the local copy", func(t *testing.T) {
+		st := newStore(t)
+		require.NoError(t, st.Write(t.Context(), "data/a.bin", []byte("one")))
+		c := newCache(t, st)
+		_, err := c.Pull(t.Context(), "a.bin")
+		require.NoError(t, err)
+		f, err := c.Open("a.bin")
+		require.NoError(t, err)
+		defer f.Close()
+		got, err := io.ReadAll(f)
+		require.NoError(t, err)
+		assert.Equal(t, "one", string(got))
+	})
+	t.Run("a missing local copy is an error", func(t *testing.T) {
+		_, err := newCache(t, newStore(t)).Open("nope")
+		assert.ErrorIs(t, err, fs.ErrNotExist)
+	})
+	t.Run("a path that leaves the folder is refused", func(t *testing.T) {
+		_, err := newCache(t, newStore(t)).Open("../x")
+		assert.ErrorIs(t, err, store.ErrBadPath)
+	})
+	t.Run("a link out of the folder is refused", func(t *testing.T) {
+		c := newCache(t, newStore(t))
+		outside := filepath.Join(t.TempDir(), "secret")
+		require.NoError(t, os.WriteFile(outside, []byte("secret"), 0o600))
+		require.NoError(t, os.Symlink(outside, filepath.Join(c.Dir(), "link")))
+		_, err := c.Open("link")
+		assert.Error(t, err)
+	})
+}
+
+func TestCache_Create(t *testing.T) {
+	t.Run("creates the file and its folders, and Push uploads it", func(t *testing.T) {
+		st := newStore(t)
+		c := newCache(t, st)
+		f, err := c.Create("x/a.bin")
+		require.NoError(t, err)
+		_, err = f.Write([]byte("mine"))
+		require.NoError(t, err)
+		require.NoError(t, f.Close())
+		require.NoError(t, c.Push(t.Context(), "x/a.bin"))
+		got, err := st.Read(t.Context(), "data/x/a.bin")
+		require.NoError(t, err)
+		assert.Equal(t, "mine", string(got))
+	})
+	t.Run("empties a file that is there", func(t *testing.T) {
+		c := newCache(t, newStore(t))
+		p, _ := c.Path("a")
+		require.NoError(t, os.WriteFile(p, []byte("old"), 0o600))
+		f, err := c.Create("a")
+		require.NoError(t, err)
+		require.NoError(t, f.Close())
+		assert.Equal(t, "", localCopy(t, c, "a"))
+	})
+	t.Run("a path that leaves the folder is refused", func(t *testing.T) {
+		_, err := newCache(t, newStore(t)).Create("../x")
+		assert.ErrorIs(t, err, store.ErrBadPath)
+	})
+	t.Run("a link out of the folder is refused", func(t *testing.T) {
+		c := newCache(t, newStore(t))
+		outside := filepath.Join(t.TempDir(), "secret")
+		require.NoError(t, os.WriteFile(outside, []byte("secret"), 0o600))
+		require.NoError(t, os.Symlink(outside, filepath.Join(c.Dir(), "link")))
+		_, err := c.Create("link")
+		assert.Error(t, err)
+		got, err := os.ReadFile(outside)
+		require.NoError(t, err)
+		assert.Equal(t, "secret", string(got), "the file outside is not emptied")
+	})
+}
+
 func TestRecorded(t *testing.T) {
 	t.Run("is empty without a record", func(t *testing.T) {
-		assert.Equal(t, "", recorded(filepath.Join(t.TempDir(), "f")))
+		assert.Equal(t, "", recorded(folderRoot(t, t.TempDir()), "f"))
 	})
 	t.Run("reads what record wrote", func(t *testing.T) {
-		f := filepath.Join(t.TempDir(), "f")
-		require.NoError(t, record(f, "v1"))
-		assert.Equal(t, "v1", recorded(f))
+		r := folderRoot(t, t.TempDir())
+		require.NoError(t, record(r, "f", "v1"))
+		assert.Equal(t, "v1", recorded(r, "f"))
 	})
 }
 
 func TestRecord(t *testing.T) {
 	t.Run("fails in a missing folder", func(t *testing.T) {
-		assert.Error(t, record(filepath.Join(t.TempDir(), "no", "f"), "v"))
+		assert.Error(t, record(folderRoot(t, t.TempDir()), filepath.Join("no", "f"), "v"))
 	})
 }
 
@@ -193,7 +305,7 @@ func TestCache_download(t *testing.T) {
 	t.Run("a missing file leaves nothing behind", func(t *testing.T) {
 		c := newCache(t, newStore(t))
 		p, _ := c.Path("a.bin")
-		assert.ErrorIs(t, c.download(t.Context(), "data/a.bin", p), store.ErrNotFound)
+		assert.ErrorIs(t, c.download(t.Context(), cacheRoot(t, c), "data/a.bin", "a.bin"), store.ErrNotFound)
 		assert.NoFileExists(t, p)
 	})
 	t.Run("a folder in the place of the local file fails and leaves no temporary file", func(t *testing.T) {
@@ -202,7 +314,7 @@ func TestCache_download(t *testing.T) {
 		c := newCache(t, st)
 		p, _ := c.Path("a.bin")
 		require.NoError(t, os.MkdirAll(filepath.Join(p, "inside"), 0o700))
-		assert.Error(t, c.download(t.Context(), "data/a.bin", p))
+		assert.Error(t, c.download(t.Context(), cacheRoot(t, c), "data/a.bin", "a.bin"))
 		left, err := filepath.Glob(filepath.Join(c.Dir(), tmpPrefix+"*"))
 		require.NoError(t, err)
 		assert.Empty(t, left)
@@ -222,7 +334,7 @@ func TestCache_Push(t *testing.T) {
 		assert.Equal(t, "mine", string(got))
 		e, err := st.Stat(t.Context(), "data/x/a.bin")
 		require.NoError(t, err)
-		assert.Equal(t, e.Version, recorded(p))
+		assert.Equal(t, e.Version, recorded(cacheRoot(t, c), filepath.Join("x", "a.bin")))
 	})
 	t.Run("a second cache sees what the first pushed", func(t *testing.T) {
 		st := newStore(t)
@@ -252,7 +364,7 @@ func TestCache_Push(t *testing.T) {
 		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o700))
 		require.NoError(t, os.WriteFile(p, []byte("mine"), 0o600))
 		assert.Error(t, c.Push(t.Context(), "f/x"))
-		assert.Equal(t, "", recorded(p))
+		assert.Equal(t, "", recorded(cacheRoot(t, c), filepath.Join("f", "x")))
 	})
 }
 
@@ -286,12 +398,13 @@ func TestCache_Remove(t *testing.T) {
 
 func TestRemove(t *testing.T) {
 	t.Run("a missing file is not an error", func(t *testing.T) {
-		assert.NoError(t, remove(filepath.Join(t.TempDir(), "nope")))
+		assert.NoError(t, remove(folderRoot(t, t.TempDir()), "nope"))
 	})
 	t.Run("a folder that is not empty is an error", func(t *testing.T) {
-		p := filepath.Join(t.TempDir(), "d")
+		dir := t.TempDir()
+		p := filepath.Join(dir, "d")
 		require.NoError(t, os.MkdirAll(filepath.Join(p, "inside"), 0o700))
-		assert.Error(t, remove(p))
+		assert.Error(t, remove(folderRoot(t, dir), "d"))
 		assert.DirExists(t, p)
 	})
 }

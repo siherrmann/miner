@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/siherrmann/miner/core/catalog"
@@ -104,15 +103,15 @@ func Build(ctx context.Context, ws *knowledge.Workspace, sig string, scope model
 		return rep, nil
 	}
 	m := meta{Version: version, Sig: sig, Scope: scope, Inputs: in, Object: filesDir + "/" + in + ".cloud", U: filesDir + "/" + in + ".u"}
-	uPath, err := ws.Cache().Path(m.U)
-	if err != nil {
-		return rep, err
-	}
 	offs := make([]int32, len(v.Offs))
 	for i, o := range v.Offs {
-		offs[i] = int32(o)
+		if offs[i], err = rowOffset(o); err != nil {
+			return rep, err
+		}
 	}
-	c, st, err := buildCloud(ctx, v.D, offs, v.CopyRange, bg, uPath)
+	// The rows are what a model read out of the project's texts: the cache keeps U readable by the user only.
+	createU := func() (*os.File, error) { return ws.Cache().Create(m.U) }
+	c, st, err := buildCloud(ctx, v.D, offs, v.CopyRange, bg, createU)
 	if err != nil {
 		return rep, err
 	}
@@ -139,14 +138,12 @@ func persist(ctx context.Context, ws *knowledge.Workspace, m meta, o *object, uB
 	if err != nil {
 		return 0, err
 	}
-	local, err := ws.Cache().Path(m.Object)
+	f, err := ws.Cache().Create(m.Object)
 	if err != nil {
 		return 0, err
 	}
-	if err := os.MkdirAll(filepath.Dir(local), 0o700); err != nil {
-		return 0, fmt.Errorf("recall: %w", err)
-	}
-	if err := os.WriteFile(local, raw, 0o600); err != nil {
+	_, err = f.Write(raw)
+	if err = errors.Join(err, f.Close()); err != nil {
 		return 0, fmt.Errorf("recall: write the cloud: %w", err)
 	}
 	if err := ws.Cache().Push(ctx, m.U); err != nil {
@@ -163,4 +160,13 @@ func persist(ctx context.Context, ws *knowledge.Workspace, m meta, o *object, uB
 		return 0, err
 	}
 	return uBytes + int64(len(raw)), nil
+}
+
+// rowOffset converts a unit offset of the rows to the int32 the cloud keeps, so
+// a project with more than maxRows rows fails with an error instead of wrapping.
+func rowOffset(o int) (int32, error) {
+	if o < 0 || o > maxRows {
+		return 0, fmt.Errorf("recall: row offset %d beyond the %d rows a cloud holds: %w", o, maxRows, errInvalid)
+	}
+	return int32(o), nil
 }
